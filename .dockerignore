@@ -10,7 +10,9 @@ node_modules/
 .next/
 dist/
 build/
-mobile-app/
+sales-mobile-app/
+doctor-desktop-app/
+institution-web-app/
 *.joblib
 backend/ml/*.joblib
 *.pkl

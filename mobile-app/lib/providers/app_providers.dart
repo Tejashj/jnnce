@@ -67,6 +67,9 @@ class FieldAppState {
   final bool isDoctorMode;
   final Map<String, dynamic>? doctorProfile;
   final Map<String, dynamic> doctorQuotas;
+  final List<Map<String, dynamic>> doctorMslInquiries;
+  final bool isRepMode;
+  final Map<String, dynamic>? repProfile;
 
   const FieldAppState({
     this.activeRole = RepRoleProfile.mrRx,
@@ -107,6 +110,9 @@ class FieldAppState {
     this.isDoctorMode = false,
     this.doctorProfile,
     this.doctorQuotas = const {'quotas': [], 'requests': []},
+    this.doctorMslInquiries = const [],
+    this.isRepMode = false,
+    this.repProfile,
   });
 
   String get doctorId => doctorProfile?['doctor_id']?.toString() ?? '';
@@ -116,6 +122,10 @@ class FieldAppState {
   String get doctorSpecialty => doctorProfile?['specialty']?.toString() ?? '';
   String get doctorKmcRegNo => doctorProfile?['kmc_reg_no']?.toString() ?? '';
 
+  String get repId => repProfile?['id']?.toString() ?? '';
+  String get repName => repProfile?['name']?.toString() ?? '';
+  String get repTerritory => repProfile?['territory_zone']?.toString() ?? '';
+
   bool get isDesktopDoctorPlatform =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
   bool get isWebManagerPlatform => kIsWeb;
@@ -123,6 +133,7 @@ class FieldAppState {
       !kIsWeb && defaultTargetPlatform != TargetPlatform.windows;
 
   String? get activeRepId {
+    if (repId.isNotEmpty) return repId;
     if (reps.isEmpty) return null;
     final targetRole = activeRole.roleType;
     final match = reps.where((r) => r['role_type']?.toString() == targetRole);
@@ -202,6 +213,10 @@ class FieldAppState {
     Map<String, dynamic>? doctorProfile,
     bool clearDoctorProfile = false,
     Map<String, dynamic>? doctorQuotas,
+    List<Map<String, dynamic>>? doctorMslInquiries,
+    bool? isRepMode,
+    Map<String, dynamic>? repProfile,
+    bool clearRepProfile = false,
   }) {
     return FieldAppState(
       activeRole: activeRole ?? this.activeRole,
@@ -248,6 +263,9 @@ class FieldAppState {
       isDoctorMode: isDoctorMode ?? this.isDoctorMode,
       doctorProfile: clearDoctorProfile ? null : (doctorProfile ?? this.doctorProfile),
       doctorQuotas: doctorQuotas ?? this.doctorQuotas,
+      doctorMslInquiries: doctorMslInquiries ?? this.doctorMslInquiries,
+      isRepMode: isRepMode ?? this.isRepMode,
+      repProfile: clearRepProfile ? null : (repProfile ?? this.repProfile),
     );
   }
 }
@@ -392,8 +410,13 @@ class FieldAppNotifier extends StateNotifier<FieldAppState> {
         _api.fetchClinicalCases(),
       ]);
       Map<String, dynamic> quotas = state.doctorQuotas;
+      List<Map<String, dynamic>> mslInquiries = state.doctorMslInquiries;
       if (state.isDoctorMode && state.doctorId.isNotEmpty) {
         quotas = await _api.fetchDoctorSampleQuotas(
+          doctorId: state.doctorId,
+          orgId: state.activeOrgId,
+        );
+        mslInquiries = await _api.fetchDoctorMslInquiries(
           doctorId: state.doctorId,
           orgId: state.activeOrgId,
         );
@@ -408,14 +431,16 @@ class FieldAppNotifier extends StateNotifier<FieldAppState> {
         inventoryStatus: results[6] as Map<String, dynamic>,
         clinicalCases: results[7] as List<Map<String, dynamic>>,
         doctorQuotas: quotas,
+        doctorMslInquiries: mslInquiries,
       );
     } catch (_) {
       // Offline / backend not running
     }
   }
 
-  Future<String?> continueWithGoogle({bool? asDoctor}) async {
+  Future<String?> continueWithGoogle({bool? asDoctor, bool? asRep}) async {
     final useDoctorFlow = asDoctor ?? state.isDesktopDoctorPlatform;
+    final useRepFlow = !useDoctorFlow && (asRep ?? state.isMobileRepPlatform);
     try {
       final googleUser = await FirebaseClient.signInWithGoogle();
       if (googleUser == null) {
@@ -430,6 +455,8 @@ class FieldAppNotifier extends StateNotifier<FieldAppState> {
         state = state.copyWith(
           isAuthenticated: true,
           isDoctorMode: true,
+          isRepMode: false,
+          clearRepProfile: true,
           doctorProfile: doctor,
           clearPendingGoogle: true,
           activeOrgId: resolvedOrgId,
@@ -443,6 +470,33 @@ class FieldAppNotifier extends StateNotifier<FieldAppState> {
         return null;
       }
 
+      if (useRepFlow) {
+        final resp = await _api.repLogin(firebaseIdToken: googleUser.idToken);
+        final resolvedOrgId = resp['org_id']?.toString() ?? '';
+        _api.setOrgId(resolvedOrgId);
+        final rep = Map<String, dynamic>.from((resp['rep'] as Map?) ?? {});
+        final role = rep['role_type']?.toString() == 'Trade_OTC'
+            ? RepRoleProfile.tradeOtc
+            : RepRoleProfile.mrRx;
+        state = state.copyWith(
+          isAuthenticated: true,
+          isDoctorMode: false,
+          clearDoctorProfile: true,
+          isRepMode: true,
+          repProfile: rep,
+          activeRole: role,
+          clearPendingGoogle: true,
+          activeOrgId: resolvedOrgId,
+          activeOrgName: resp['org_name']?.toString() ?? '',
+          orgCode: resp['org_code']?.toString(),
+          adminEmail: resp['email']?.toString() ?? googleUser.email,
+          statusBanner:
+              'Signed in as ${rep['name'] ?? googleUser.email} (${rep['role_type'] ?? 'MR_Rx'}).',
+        );
+        await refreshData();
+        return null;
+      }
+
       final resp = await _api.orgLogin(firebaseIdToken: googleUser.idToken);
       final resolvedOrgId = resp['org_id']?.toString() ?? '';
       _api.setOrgId(resolvedOrgId);
@@ -450,6 +504,8 @@ class FieldAppNotifier extends StateNotifier<FieldAppState> {
         isAuthenticated: true,
         isDoctorMode: false,
         clearDoctorProfile: true,
+        isRepMode: false,
+        clearRepProfile: true,
         clearPendingGoogle: true,
         activeOrgId: resolvedOrgId,
         activeOrgName: resp['org_name']?.toString() ?? '',
@@ -463,7 +519,9 @@ class FieldAppNotifier extends StateNotifier<FieldAppState> {
       final resData = e.response?.data;
       final detail = resData is Map ? resData['detail']?.toString() : null;
       if (e.response?.statusCode == 404 &&
-          (detail == 'ORG_NOT_REGISTERED' || detail == 'DOCTOR_NOT_REGISTERED')) {
+          (detail == 'ORG_NOT_REGISTERED' ||
+              detail == 'DOCTOR_NOT_REGISTERED' ||
+              detail == 'REP_NOT_REGISTERED')) {
         final googleUser = await _tryRecoverDesktopOrLastGoogleUser(
           resData!['email']?.toString() ?? '',
           resData['firebase_uid']?.toString() ?? '',
@@ -471,6 +529,7 @@ class FieldAppNotifier extends StateNotifier<FieldAppState> {
         state = state.copyWith(
           isAuthenticated: false,
           isDoctorMode: detail == 'DOCTOR_NOT_REGISTERED',
+          isRepMode: detail == 'REP_NOT_REGISTERED',
           pendingGoogleIdToken: googleUser.idToken,
           pendingGoogleEmail: googleUser.email,
           pendingGoogleUid: googleUser.uid,
@@ -608,6 +667,62 @@ class FieldAppNotifier extends StateNotifier<FieldAppState> {
     }
   }
 
+  Future<String?> completeGoogleRepSignup({
+    required String name,
+    String? phone,
+    required String track,
+    required String specialty,
+    required String territory,
+    String? orgId,
+  }) async {
+    final token = state.pendingGoogleIdToken ?? '';
+    if (token.isEmpty) {
+      return 'Google session expired. Please click Continue with Google again.';
+    }
+    try {
+      final resp = await _api.repRegister(
+        firebaseIdToken: token,
+        name: name,
+        phone: phone,
+        track: track,
+        specialty: specialty,
+        territory: territory,
+        orgId: orgId,
+      );
+      final resolvedOrgId = resp['org_id']?.toString() ?? '';
+      _api.setOrgId(resolvedOrgId);
+      final rep = Map<String, dynamic>.from((resp['rep'] as Map?) ?? {});
+      final role = rep['role_type']?.toString() == 'Trade_OTC'
+          ? RepRoleProfile.tradeOtc
+          : RepRoleProfile.mrRx;
+      state = state.copyWith(
+        isAuthenticated: true,
+        isDoctorMode: false,
+        clearDoctorProfile: true,
+        isRepMode: true,
+        repProfile: rep,
+        activeRole: role,
+        clearPendingGoogle: true,
+        activeOrgId: resolvedOrgId,
+        activeOrgName: resp['org_name']?.toString() ?? '',
+        orgCode: resp['org_code']?.toString(),
+        adminEmail: resp['email']?.toString() ?? state.pendingGoogleEmail,
+        statusBanner: 'Field Rep companion active for ${rep['name'] ?? name}.',
+      );
+      _lastGoogleResult = null;
+      await refreshData();
+      return null;
+    } on DioException catch (e) {
+      final resData = e.response?.data;
+      if (resData is Map && resData['detail'] != null) {
+        return resData['detail'].toString();
+      }
+      return e.message ?? e.toString();
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
   Future<void> cancelPendingGoogleSignup() async {
     _lastGoogleResult = null;
     await FirebaseClient.signOut();
@@ -616,6 +731,8 @@ class FieldAppNotifier extends StateNotifier<FieldAppState> {
       isAuthenticated: false,
       isDoctorMode: false,
       clearDoctorProfile: true,
+      isRepMode: false,
+      clearRepProfile: true,
     );
   }
 

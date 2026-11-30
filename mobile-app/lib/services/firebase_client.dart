@@ -131,5 +131,6 @@ class FirebaseClient {
         await FirebaseAuth.instance.signOut();
       } catch (_) {}
     }
+
   }
 }

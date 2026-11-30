@@ -71,6 +71,7 @@ class TestDualStoreFallback(unittest.TestCase):
             "model_metrics",
             "doctors",
             "doctor_sample_requests",
+            "msl_inquiries",
         ]
         found_tables = re.findall(r"CREATE TABLE IF NOT EXISTS\s+(\w+)", sql_text)
         for tbl in expected_tables:

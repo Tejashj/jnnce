@@ -376,14 +376,18 @@ class _AdaptiveShellScreenState extends ConsumerState<AdaptiveShellScreen> {
                 children: [
                   const Icon(Icons.health_and_safety, color: Color(0xFF14B8A6), size: 32),
                   const SizedBox(height: 8),
-                  const Text(
-                    'Field Rep Companion',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                  Text(
+                    state.repName.isNotEmpty ? state.repName : 'Field Rep Companion',
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
                   ),
                   Text(
-                    state.orgCode != null && state.orgCode!.isNotEmpty
-                        ? '${state.activeOrgName} (${state.orgCode})'
-                        : state.activeOrgName,
+                    [
+                      if (state.repTerritory.isNotEmpty) state.repTerritory,
+                      if (state.activeOrgName.isNotEmpty)
+                        state.orgCode != null && state.orgCode!.isNotEmpty
+                            ? '${state.activeOrgName} (${state.orgCode})'
+                            : state.activeOrgName,
+                    ].join(' · '),
                     style: const TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
                   ),
                 ],

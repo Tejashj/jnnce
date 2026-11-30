@@ -265,4 +265,33 @@ void main() {
       expect(find.text('Command Center'), findsNothing);
     },
   );
+
+  testWidgets(
+    'AuthScreen renders Field Sales Rep onboarding profile on Android',
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+    (WidgetTester tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            fieldAppProvider.overrideWith(
+              (_) => _StubFieldAppNotifier(
+                const FieldAppState(
+                  isAuthenticated: false,
+                  isRepMode: true,
+                  pendingGoogleEmail: 'rohan.rep@gmail.com',
+                  pendingGoogleName: 'Rohan Deshmukh',
+                ),
+              ),
+            ),
+          ],
+          child: MaterialApp(home: AuthScreen(onOpenEndpointDialog: () {})),
+        ),
+      );
+
+      expect(find.text('Complete Field Sales Rep Profile'), findsOneWidget);
+      expect(find.text('Activate Field Rep Companion'), findsOneWidget);
+      expect(find.text('Field Track'), findsOneWidget);
+      expect(find.text('Assigned Territory'), findsOneWidget);
+    },
+  );
 }

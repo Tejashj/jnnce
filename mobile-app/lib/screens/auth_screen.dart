@@ -30,7 +30,15 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   final TextEditingController _docOrgCodeCtrl = TextEditingController();
   String _docSeniority = 'Consultant';
 
+  final TextEditingController _repNameCtrl = TextEditingController();
+  final TextEditingController _repPhoneCtrl = TextEditingController();
+  final TextEditingController _repSpecialtyCtrl = TextEditingController();
+  final TextEditingController _repTerritoryCtrl = TextEditingController();
+  final TextEditingController _repOrgCodeCtrl = TextEditingController();
+  String _repTrack = 'MR_Rx';
+
   bool get _isDoctorDesktop => !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+  bool get _isMobileRep => !kIsWeb && !_isDoctorDesktop;
 
   @override
   void dispose() {
@@ -41,6 +49,11 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     _specialtyCtrl.dispose();
     _hospitalCtrl.dispose();
     _docOrgCodeCtrl.dispose();
+    _repNameCtrl.dispose();
+    _repPhoneCtrl.dispose();
+    _repSpecialtyCtrl.dispose();
+    _repTerritoryCtrl.dispose();
+    _repOrgCodeCtrl.dispose();
     super.dispose();
   }
 
@@ -51,6 +64,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     });
     final err = await ref.read(fieldAppProvider.notifier).continueWithGoogle(
           asDoctor: _isDoctorDesktop,
+          asRep: _isMobileRep,
         );
     if (mounted) {
       setState(() {
@@ -119,6 +133,39 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     }
   }
 
+  Future<void> _handleCompleteRepOnboarding() async {
+    final fullName = _repNameCtrl.text.trim();
+    final specialty = _repSpecialtyCtrl.text.trim();
+    final territory = _repTerritoryCtrl.text.trim();
+    if (fullName.isEmpty || territory.isEmpty) {
+      setState(() {
+        _errorMsg = 'Full Name and Territory Zone are required for Field Rep onboarding.';
+      });
+      return;
+    }
+
+    setState(() {
+      _submitting = true;
+      _errorMsg = null;
+    });
+    final err = await ref.read(fieldAppProvider.notifier).completeGoogleRepSignup(
+          name: fullName,
+          phone: _repPhoneCtrl.text.trim(),
+          track: _repTrack,
+          specialty: specialty.isNotEmpty
+              ? specialty
+              : (_repTrack == 'Trade_OTC' ? 'OTC_Retail' : 'General_Medicine'),
+          territory: territory,
+          orgId: _repOrgCodeCtrl.text.trim(),
+        );
+    if (mounted) {
+      setState(() {
+        _submitting = false;
+        _errorMsg = err;
+      });
+    }
+  }
+
   Future<void> _handleSwitchAccount() async {
     _orgNameCtrl.clear();
     _licenseCtrl.clear();
@@ -127,6 +174,11 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     _specialtyCtrl.clear();
     _hospitalCtrl.clear();
     _docOrgCodeCtrl.clear();
+    _repNameCtrl.clear();
+    _repPhoneCtrl.clear();
+    _repSpecialtyCtrl.clear();
+    _repTerritoryCtrl.clear();
+    _repOrgCodeCtrl.clear();
     setState(() => _errorMsg = null);
     await ref.read(fieldAppProvider.notifier).cancelPendingGoogleSignup();
   }
@@ -136,7 +188,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     final state = ref.watch(fieldAppProvider);
     final pendingEmail = state.pendingGoogleEmail;
     final isOnboarding = pendingEmail != null && pendingEmail.isNotEmpty;
-    final showDoctorForm = state.isDoctorMode || _isDoctorDesktop;
+    final showDoctorForm = state.isDoctorMode || (_isDoctorDesktop && !state.isRepMode);
+    final showRepForm = state.isRepMode || (_isMobileRep && !state.isDoctorMode);
 
     if (isOnboarding &&
         showDoctorForm &&
@@ -144,6 +197,13 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
         state.pendingGoogleName != null &&
         state.pendingGoogleName!.trim().isNotEmpty) {
       _docNameCtrl.text = state.pendingGoogleName!.trim();
+    }
+    if (isOnboarding &&
+        showRepForm &&
+        _repNameCtrl.text.isEmpty &&
+        state.pendingGoogleName != null &&
+        state.pendingGoogleName!.trim().isNotEmpty) {
+      _repNameCtrl.text = state.pendingGoogleName!.trim();
     }
 
     final platformSubtitle = _isDoctorDesktop
@@ -154,7 +214,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
 
     final introText = _isDoctorDesktop
         ? 'Sign in with your Google account to enter your Hospital Clinical Workstation (Peer Cases, Drug Safety, UCPMP Quotas & ADR/MSL Desk).'
-        : 'Authenticate with your Google account to enter your organization workspace or register a new pharma tenant.';
+        : (kIsWeb
+            ? 'Authenticate with your Google account to enter your Institution Command Center or register a new pharma organization.'
+            : 'Sign in with Google to open your Field Sales Rep Companion (Territory, Capture Hub, and UCPMP Quotas).');
 
     return Scaffold(
       backgroundColor: const Color(0xFF06090F),
@@ -240,7 +302,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     Text(
                       showDoctorForm
                           ? 'Complete Doctor Clinical Profile'
-                          : 'Complete Your Pharma Organization Profile',
+                          : (showRepForm
+                              ? 'Complete Field Sales Rep Profile'
+                              : 'Complete Institution Profile'),
                       style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: 10),
@@ -362,6 +426,88 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                             _submitting
                                 ? 'Activating Workstation...'
                                 : 'Activate Doctor Workstation',
+                          ),
+                        ),
+                      ),
+                    ] else if (showRepForm) ...[
+                      TextField(
+                        controller: _repNameCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Full Name',
+                          hintText: 'e.g. Rohan Deshmukh',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _repPhoneCtrl,
+                        keyboardType: TextInputType.phone,
+                        decoration: const InputDecoration(
+                          labelText: 'Phone Number',
+                          hintText: 'e.g. +91 98450 11223',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      DropdownButtonFormField<String>(
+                        isExpanded: true,
+                        initialValue: _repTrack,
+                        decoration: const InputDecoration(
+                          labelText: 'Field Track',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        items: const [
+                          DropdownMenuItem(value: 'MR_Rx', child: Text('MR_Rx (Clinical Prescriber)')),
+                          DropdownMenuItem(value: 'Trade_OTC', child: Text('Trade_OTC (Retail Trade)')),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) setState(() => _repTrack = v);
+                        },
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _repSpecialtyCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Specialty Focus',
+                          hintText: 'e.g. Cardiology, Pediatrics, OTC_Retail',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _repTerritoryCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Assigned Territory',
+                          hintText: 'e.g. Bengaluru_South, Shivamogga',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _repOrgCodeCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Institution Org ID / Code (Optional)',
+                          hintText: 'e.g. PL-XXXXXX (joins company workspace)',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 46,
+                        child: FilledButton.icon(
+                          onPressed: _submitting ? null : _handleCompleteRepOnboarding,
+                          icon: const Icon(Icons.badge_outlined),
+                          label: Text(
+                            _submitting
+                                ? 'Activating Companion...'
+                                : 'Activate Field Rep Companion',
                           ),
                         ),
                       ),

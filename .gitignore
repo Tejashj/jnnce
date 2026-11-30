@@ -14,10 +14,18 @@ backend/serviceAccountKey.json
 backend/ml/*.joblib
 
 # Flutter / Dart Build & Runner Artifacts
-mobile-app/build/
-mobile-app/.dart_tool/
-mobile-app/.flutter-plugins
-mobile-app/.flutter-plugins-dependencies
+sales-mobile-app/build/
+sales-mobile-app/.dart_tool/
+sales-mobile-app/.flutter-plugins
+sales-mobile-app/.flutter-plugins-dependencies
+doctor-desktop-app/build/
+doctor-desktop-app/.dart_tool/
+doctor-desktop-app/.flutter-plugins
+doctor-desktop-app/.flutter-plugins-dependencies
+institution-web-app/build/
+institution-web-app/.dart_tool/
+institution-web-app/.flutter-plugins
+institution-web-app/.flutter-plugins-dependencies
 
 # JavaScript / Node / Next.js / Electron / React Native
 node_modules/

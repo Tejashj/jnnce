@@ -735,9 +735,95 @@ class TestEnterpriseFeatures(unittest.TestCase):
         self.assertEqual(msl.status_code, 200)
         self.assertEqual(msl.json()["msl_sla_hours"], 4)
 
+        quota_singular = self.client.get(
+            "/api/doctor/sample-quota",
+            params={"doctor_id": doctor_id, "org_id": org_id},
+        )
+        self.assertEqual(quota_singular.status_code, 200)
+        self.assertEqual(len(quota_singular.json()["quotas"]), 2)
+
+        msl_list = self.client.get(
+            "/api/doctor/msl-inquiries",
+            headers=headers,
+            params={"doctor_id": doctor_id},
+        )
+        self.assertEqual(msl_list.status_code, 200)
+        self.assertEqual(msl_list.json()["count"], 1)
+        self.assertEqual(msl_list.json()["inquiries"][0]["product_code"], "RX-ATZ-20")
+
         events = self.client.get("/api/safety/events", headers=headers).json()
         self.assertGreaterEqual(len(events["adrs"]), 1)
         self.assertGreaterEqual(len(events["medical_inquiries"]), 1)
+
+    def test_sales_rep_google_auth_login_and_registration(self) -> None:
+        # 1. Unregistered Google user on Mobile gets 404 REP_NOT_REGISTERED
+        unreg = self.client.post(
+            "/api/auth/rep-login",
+            json={"firebase_id_token": "dev:uid-rep-new:rohan.rep@gmail.com"},
+        )
+        self.assertEqual(unreg.status_code, 404)
+        self.assertEqual(unreg.json()["detail"], "REP_NOT_REGISTERED")
+        self.assertEqual(unreg.json()["email"], "rohan.rep@gmail.com")
+
+        # 2. Create organization on Web and register rep via org_code
+        org = self.client.post(
+            "/api/auth/org-signup",
+            json={
+                "name": "FieldOps Pharma",
+                "license_no": "DL-KA-2026-4455",
+                "firebase_id_token": "dev:uid-org-fieldops:ops@fieldops.in",
+            },
+        ).json()
+        org_id = org["org_id"]
+        org_code = org["org_code"]
+
+        reg = self.client.post(
+            "/api/auth/rep-register",
+            json={
+                "firebase_id_token": "dev:uid-rep-new:rohan.rep@gmail.com",
+                "name": "Rohan Deshmukh",
+                "phone": "+91 98450 11223",
+                "track": "Trade_OTC",
+                "specialty": "OTC_Retail",
+                "territory": "Bengaluru_South",
+                "org_id": org_code,
+            },
+        )
+        self.assertEqual(reg.status_code, 200)
+        reg_json = reg.json()
+        self.assertTrue(reg_json["authenticated"])
+        self.assertEqual(reg_json["org_id"], org_id)
+        self.assertEqual(reg_json["rep"]["role_type"], "Trade_OTC")
+
+        # 3. Subsequent rep-login succeeds via UID
+        login_ok = self.client.post(
+            "/api/auth/rep-login",
+            json={"firebase_id_token": "dev:uid-rep-new:rohan.rep@gmail.com"},
+        )
+        self.assertEqual(login_ok.status_code, 200)
+        self.assertEqual(login_ok.json()["rep_id"], reg_json["rep_id"])
+
+        # 4. Manager-precreated rep links seamlessly when signing in with Google email
+        pre = self.client.post(
+            "/api/reps",
+            headers={"X-Org-ID": org_id},
+            json={
+                "name": "Ananya Iyer",
+                "email": "ananya.rep@gmail.com",
+                "phone": "+91 99001 22334",
+                "track": "MR_Rx",
+                "specialty": "Cardiology",
+                "territory": "Bengaluru_Central",
+            },
+        )
+        self.assertEqual(pre.status_code, 200)
+        linked = self.client.post(
+            "/api/auth/rep-login",
+            json={"firebase_id_token": "dev:uid-rep-ananya:ananya.rep@gmail.com"},
+        )
+        self.assertEqual(linked.status_code, 200)
+        self.assertEqual(linked.json()["rep_id"], pre.json()["rep"]["id"])
+        self.assertEqual(linked.json()["firebase_uid"], "uid-rep-ananya")
 
 
 if __name__ == "__main__":

@@ -1,109 +1,105 @@
 # PharmaLead AI — UI Teammate Handoff Guide
 
-Everything needed to run, restyle, and polish the **unified cross-platform Flutter client** (`mobile-app/`) across **Web (Chrome)**, **Windows Desktop**, and **Android/iOS** without breaking the FastAPI backend, ML scoring, SHAP charts, UCPMP guardrails, or offline SQLite sync.
+Everything needed to run, restyle, and polish the **three independent Flutter applications** sharing one FastAPI + Firebase (`jnnce-785af`) backend with **Google Sign-In Only** and zero mock/seeded data:
+
+1. **`institution-web-app/`** (`pharmalead_institution_web`) — **Website (Chrome)** for Pharma Institutions & Ops Managers.
+2. **`doctor-desktop-app/`** (`pharmalead_doctor_desktop`) — **Windows Desktop** Clinical Workstation for Doctors & KOLs.
+3. **`sales-mobile-app/`** (`pharmalead_sales_mobile`) — **Android / iOS** Field Sales Rep Companion.
 
 ---
 
-## 1. Quick Start (2 Commands)
+## 1. Quick Start
 
-**1) Start the Dockerized Backend (`:8000`) & Seed Demo Data:**
+### 1) Start the Dockerized Backend (`:8000`)
 ```powershell
-docker compose up -d && docker compose exec backend python -u backend/seed_db.py
+docker compose up -d --build --force-recreate backend worker
+docker compose ps
+curl.exe -f http://localhost:8000/health
 ```
-> **First build or after `Dockerfile` changes:** run `docker compose up --build -d` first so Linux-native `.joblib` XGBoost/SHAP models compile inside the container. Verify all services with `docker compose ps` and `curl.exe -f http://localhost:8000/health`.
+> Note: The backend starts completely clean with **zero pre-seeded dummy organizations, leads, reps, or doctors**.
 
-**2) Launch the Unified Flutter App (`mobile-app/`):**
+### 2) Launch Each Platform App Independently
+
+#### A. Institution Command Center — Web (`institution-web-app/`)
 ```powershell
-cd mobile-app
+cd institution-web-app
 flutter pub get
-
-# Web Command Center (>=840px rail + desktop layout):
 flutter run -d chrome
+```
+- **Google Auth Flow:** `signInWithPopup` $\rightarrow$ `POST /api/auth/org-login` $\rightarrow$ on `404 ORG_NOT_REGISTERED`, prompts for **Organization Name** & **Drug License Number** (`POST /api/auth/org-signup`).
 
-# Windows Desktop App (requires nuget.exe on PATH for flutter_tts):
+#### B. Doctor Clinical Workstation — Windows Desktop (`doctor-desktop-app/`)
+```powershell
+cd doctor-desktop-app
+flutter pub get
 flutter run -d windows
+```
+- **Google Auth Flow:** Localhost browser loopback (`google_desktop_auth_io.dart`) $\rightarrow$ `POST /api/auth/doctor-login` $\rightarrow$ on `404 DOCTOR_NOT_REGISTERED`, prompts for **Doctor Name**, **KMC Registration No.**, **Specialty**, **Seniority** (`Senior_KOL` | `Consultant` | `Junior_Resident`), **Hospital Name**, and optional **Institution Org ID / Code** (`POST /api/auth/doctor-register`).
 
-# Android / iOS Field Companion (<840px bottom nav + drawer):
+#### C. Field Sales Rep Companion — Android / iOS (`sales-mobile-app/`)
+```powershell
+cd sales-mobile-app
+flutter pub get
 flutter run
 ```
-> **API Endpoint Toggle:** Use the sliders icon (`Icons.tune`) in the top `AppBar` to switch between `http://localhost:8000` (Web/Windows), `http://10.0.2.2:8000` (Android Emulator), or a custom LAN IP for physical phones.
+- **API Endpoint:** Defaults to `http://10.0.2.2:8000` on Android Emulator (use the top-right `Icons.tune` gear icon to set a LAN IP for physical devices).
+- **Google Auth Flow:** `signInWithProvider(GoogleAuthProvider())` $\rightarrow$ `POST /api/auth/rep-login` $\rightarrow$ on `404 REP_NOT_REGISTERED`, prompts for **Full Name**, **Phone**, **Field Track** (`MR_Rx` | `Trade_OTC`), **Specialty**, **Assigned Territory**, and optional **Institution Org ID / Code** (`POST /api/auth/rep-register`).
 
 ---
 
-## 2. Design System & Theme Entrypoint
+## 2. Design System & Theme Tokens
 
-The visual shell, palette, and Material 3 `ThemeData` live in:
-- **`mobile-app/lib/main.dart`** (`PharmaLeadUnifiedApp` & `AdaptiveShellScreen`)
+All three apps share a unified Material 3 dark palette configured in each app's `lib/main.dart`:
 
-### Current Theme & Color Tokens
-Defined in `ThemeData` (`main.dart`) and inline card `BoxDecoration`s across views:
-| Token | Hex | Current Usage |
+| Token | Hex | Usage |
 | :--- | :--- | :--- |
-| Scaffold Background | `#06090F` (`0xFF06090F`) | Main canvas, inner pill chips |
-| Surface / Card / Rail | `#0D131E` (`0xFF0D131E`) | `AppBar`, `NavigationRail`, `NavigationBar`, `Drawer`, primary cards |
-| Elevated Nested Surface | `#141C2B` (`0xFF141C2B`) | Extracted OCR cards, SHAP/counterfactual sub-panels, quota tiles |
-| Border / Divider | `#1F2A3C` (`0xFF1F2A3C`) | Card outlines and `VerticalDivider` |
-| Primary Accent (Rx Teal) | `#14B8A6` (`0xFF14B8A6`) | Primary actions, active tabs, positive SHAP bars (`#2DD4BF` / `#5EEAD4` highlights) |
-| Secondary Accent (OTC Amber) | `#F59E0B` (`0xFFF59E0B`) | Warm priority, offline queue badge, voice debrief headers, counterfactual card accent |
-| Info / Field Accent (Sky) | `#38BDF8` (`0xFF38BDF8`) | Cold priority badges, Field Rep navigation icons |
-| Alert / Error (Rose) | `#FB7185` (`0xFFFB7185`) | Hot priority, negative SHAP bars, SLA breaches, ADR escalation dialogs |
-| Muted Text | `#94A3B8` / `#CBD5E1` | Section kickers, secondary metadata |
-
-### Safe Places to Upgrade Visual Polish
-- Centralize typography (`textTheme`, custom fonts), `cardTheme`, `inputDecorationTheme`, and button styles inside `PharmaLeadUnifiedApp` in `mobile-app/lib/main.dart`.
-- Extract repeated `Container(decoration: BoxDecoration(...))` panels across `lib/screens/` into reusable themed/glassmorphic card widgets inside `lib/widgets/` (for example using `BackdropFilter`, gradients, or subtle border glow) without altering child data bindings.
-- **Responsive Breakpoints (`main.dart`):**
-  - **Authentication Entry (`AuthScreen`):** Launches in `mobile-app/lib/screens/auth_screen.dart` for Organization Sign In / Registration (`X-Org-ID` tenant scoping + Firebase Auth fallback), with 1-tap `Apex Pharma India` demo bypass.
-  - `< 840px`: Compact Field Rep bottom `NavigationBar` (`My Territory`, `Capture Hub`, `Sync & Quotas`) + `Drawer` to jump into Manager screens & Switch Organization.
-  - `>= 840px`: Expanded `NavigationRail` (`extended: true` at `>= 1120px`) hosting all **7 Manager views (`0..6`)** and **3 Field views (`7..9`)**.
+| Scaffold Background | `#06090F` | Canvas background |
+| Surface / Rail / Bar | `#0D131E` | `AppBar`, `NavigationRail`, `NavigationBar`, cards |
+| Elevated Nested Card | `#141C2B` | SHAP panels, OCR output, quota cards |
+| Border / Divider | `#1F2A3C` | Card strokes and `VerticalDivider` |
+| Primary Accent (Rx Teal) | `#14B8A6` | Primary CTAs, active tabs, safety pass badges |
+| Secondary Accent (OTC Amber) | `#F59E0B` | Warnings, offline queue badges, UCPMP quota alerts |
+| Info / Clinical Sky | `#38BDF8` | Peer recommendations & MSL desk highlights |
+| Alert / Rose | `#FB7185` | Safety blocks, SLA breaches, severe ADR alerts |
 
 ---
 
-## 3. Screen-by-Screen UI Map (Safe to Restyle)
+## 3. Folder-by-Folder Screen & State Architecture
 
-You can freely redesign layouts, spacing, cards, animations, typography, and chart cosmetics inside any of the screen files below.
+### Project 1: `institution-web-app/` (`pharmalead_institution_web`)
+- **Auth & State:** `lib/auth/institution_auth_screen.dart`, `lib/auth/institution_auth_provider.dart` (`institutionAppProvider`, `apiClientProvider`), `lib/services/api_client.dart`, `lib/services/firebase_client.dart`.
+- **Feature Screens (`lib/features/`):**
+  - `command_center/command_center_view.dart`: Executive KPIs, `fl_chart` `Rx`/`OTC` analytics, natural-language BI Copilot (`POST /api/bi/ask`).
+  - `command_center/kol_stockout_view.dart`: 2 km pharmacy stockout radar trigger (`reportStockout`), KOL hierarchy viewer, embedded `ClinicalPeerCard`.
+  - `pipeline/pipeline_manager_view.dart`: Searchable lead lifecycle table + Customer 360 drawer with SHAP `BarChart` and counterfactual What-If guidance.
+  - `safety_inventory/product_inventory_view.dart`: Medicine registration + CDSCO/age-group safety evaluation (`POST /api/products/register`) + FEFO batch stock & shelf-life ledger (`POST /api/inventory/batches`).
+  - `workforce/workforce_failover_view.dart`: Rep onboarding (`POST /api/reps`) + live availability / cascading failover toggle.
+  - `compliance_ml/compliance_redteam_view.dart`: UCPMP 2024 & Schedule-J red-team sandbox, HITL review queue, ADR/MSL feed.
+  - `compliance_ml/model_governance_view.dart`: XGBoost holdout metrics, PSI drift gauge, Web `FilePicker` bulk CSV importer (`POST /api/leads/ingest-batch`).
 
-### Auth & Shared Reusable Components
-| File | Class | UI Sections & Live Capabilities |
-| :--- | :--- | :--- |
-| `mobile-app/lib/screens/auth_screen.dart` | `AuthScreen` | Multi-tenant pharma Organization Sign In & Registration (`POST /api/auth/org-signup` / `org-login`, Firebase Auth optional), endpoint switcher, 1-tap demo org entry. |
-| `mobile-app/lib/widgets/clinical_peer_card.dart` | `ClinicalPeerCard` | Senior KOL → Junior peculiar-case treatment recommendation card (TF-IDF + NetworkX hierarchy + Age-Group Safety verification); embedded in both `KolStockoutView` and `ActionDrawerScreen`. |
+### Project 2: `doctor-desktop-app/` (`pharmalead_doctor_desktop`)
+- **Auth & State:** `lib/auth/doctor_auth_screen.dart`, `lib/auth/doctor_auth_provider.dart` (`doctorAppProvider`, `apiClientProvider`), `lib/services/google_desktop_auth_io.dart`, `lib/services/firebase_client.dart`.
+- **Feature Screens (`lib/features/`):**
+  - `peer_cases/doctor_peer_cases_view.dart`: Senior KOL complex case publisher (`POST /api/clinical/cases`) + Junior Doctor peculiar-case XAI recommendations (`POST /api/clinical/recommend-for-junior`).
+  - `drug_safety/doctor_drug_safety_view.dart`: Searchable formulary composition, Schedule H/H1/X badge, pediatric/geriatric/pregnancy safety matrices (`GET /api/products`).
+  - `samples/doctor_samples_view.dart`: Annual UCPMP 2024 sample quota progress (`GET /api/doctor/sample-quota`) + request form (`POST /api/doctor/sample-request`).
+  - `pharmacovigilance/doctor_safety_msl_view.dart`: Suspected ADR reporter (`POST /api/safety/adr`), MSL inquiry router (`POST /api/doctor/msl-inquiry`, `GET /api/doctor/msl-inquiries`), and local anonymized `.txt`/`.csv` attachment via `FilePicker`.
 
-### Mobile Field Companion (`< 840px` + Field Rail Tabs `7..9`)
-| File | Class | UI Sections & Live Capabilities |
-| :--- | :--- | :--- |
-| `mobile-app/lib/screens/territory_screen.dart` | `TerritoryScreen` | `Clinical MR (Rx)` / `Trade Rep (OTC)` profile switcher, nearby `<= 2 km` pharmacy stockout radar cards, prioritized lead cards with SLA countdown timers, tap-to-open `ActionDrawerScreen`. |
-| `mobile-app/lib/screens/capture_hub_screen.dart` | `CaptureHubScreen` | Visiting-card / invoice camera & image picker OCR uploader (`ImagePicker` on mobile, `FilePicker` on Web/Desktop), 15s multilingual audio recorder (`Record`) + EN/KN/HI quick presets (including ADR trigger phrase), GPS check-in & debrief submission. |
-| `mobile-app/lib/screens/action_drawer_screen.dart` | `ActionDrawerScreen` | 60s OPD waiting-room flashcard (`live rag` + offline fallback) with `flutter_tts` audio playback, EN/KN/HI objection scripts, embedded `ClinicalPeerCard`, UCPMP 2024 sample dispatch stepper (12 packs/yr & `<= 3` patient course lock) or OTC margin slab calculator, ADR escalation modal, consent-gated WhatsApp/Email launch. |
-| `mobile-app/lib/screens/sync_quotas_screen.dart` | `SyncQuotasScreen` | Offline SQLite/memory pending action queue viewer, manual "Sync Now" trigger, and per-doctor Rx UCPMP annual sample cap progress bars. |
-
-### Web & Desktop Admin Console (`>= 840px` Rail Tabs `0..6` + Mobile Drawer)
-| File | Class | UI Sections & Live Capabilities |
-| :--- | :--- | :--- |
-| `mobile-app/lib/screens/manager/command_center_view.dart` | `CommandCenterView` | Dual-track switcher (`All` / `Rx` / `OTC`), natural-language BI Copilot input, "Simulate Conference Surge" button, KPI tiles, and `fl_chart` telemetry charts (source attribution, funnel, territory performance). |
-| `mobile-app/lib/screens/manager/pipeline_manager_view.dart` | `PipelineManagerView`, `_LeadDetail360Sheet` | Searchable + priority-filtered lead table; tapping a row opens `_LeadDetail360Sheet` containing `fl_chart` SHAP `BarChart`, counterfactual What-If tips, stage chips, audited rep reassignment form, and UCPMP quota bar. |
-| `mobile-app/lib/screens/manager/product_inventory_view.dart` | `ProductInventoryView` | Medicine Composition & Age-Group Safety Evaluator (`pediatric_0_12` through `pregnancy` XAI matrix + Unprescribed-Sale Alert banner) + Predictive Batch Stock, Storage & FEFO Shelf-Life Ledger. |
-| `mobile-app/lib/screens/manager/kol_stockout_view.dart` | `KolStockoutView` | 2 km pharmacy stockout alert simulator (`reportStockout`), KOL supervisor-to-mentee influence network viewer, and embedded `ClinicalPeerCard`. |
-| `mobile-app/lib/screens/manager/workforce_failover_view.dart` | `WorkforceFailoverView` | Grouped `MR_Rx` & `Trade_OTC` rep workload cards with live availability / leave toggles that cascade active leads to backup reps. |
-| `mobile-app/lib/screens/manager/compliance_redteam_view.dart` | `ComplianceRedTeamView` | Interactive UCPMP 2024 & Schedule-J red-team firewall sandbox, pending compliance log review actions (approve/reject), and ADR / MSL escalation feed. |
-| `mobile-app/lib/screens/manager/model_governance_view.dart` | `ModelGovernanceView` | Calibrated XGBoost holdout metrics (`Precision`, `Recall`, `F1-Score`, `ROC-AUC`, `Brier Score`), PSI drift status, RLHF feedback counts, cross-platform CSV Dropzone (`FilePicker` + sample CSV seeder + malformed row quarantine log). |
+### Project 3: `sales-mobile-app/` (`pharmalead_sales_mobile`)
+- **Auth & State:** `lib/auth/rep_auth_screen.dart`, `lib/auth/rep_auth_provider.dart` (`repAppProvider`, `apiClientProvider`), `lib/services/offline_db.dart` (`sqflite`), `lib/services/ucpmp_guard.dart`.
+- **Feature Screens (`lib/features/`):**
+  - `territory/territory_screen.dart`: Prioritized `Rx` / `OTC` queue, `geolocator` GPS check-in, 2 km stockout banner.
+  - `capture/capture_hub_screen.dart`: `ImagePicker` Camera/Gallery OCR scanner + 15s EN/KN/HI voice debrief (`record`) + 1-tap ADR quick trigger.
+  - `detailing/action_drawer_screen.dart`: 60s OPD flashcard + 15s `flutter_tts` audio brief (`Rx`), volume-slab margin calculator (`OTC`), EN/KN/HI objections, UCPMP 12-pack hard-lock, ADR escalation, consent-gated WhatsApp/Email launch.
+  - `offline/sync_quotas_screen.dart`: `sqflite` offline queue & manual/auto sync + per-doctor sample quota bars.
 
 ---
 
-## 4. Golden Rules for UI Edits
+## 4. Verification Commands for UI Edits
 
-1. **Preserve Riverpod Bindings:** Keep `ref.watch(fieldAppProvider)`, `ref.read(fieldAppProvider.notifier)`, and `ref.read(apiClientProvider)` calls and parameters unchanged inside widgets so live polling, offline fallback queueing, and state refreshes keep working.
-2. **Do Not Modify Core Logic/Contracts Without Syncing Backend:**
-   - `mobile-app/lib/providers/app_providers.dart` (`FieldAppState`, `FieldAppNotifier`, `fieldAppProvider`, `apiClientProvider`)
-   - `mobile-app/lib/services/api_client.dart` (`PharmaApiClient`, `resolveDefaultApiBaseUrl`)
-   - `mobile-app/lib/models/lead_model.dart` (`LeadItem`, `ProductItem`, `StockoutAlert`, `RepRoleProfile`)
-   - `mobile-app/lib/services/ucpmp_guard.dart`, `offline_db.dart`, `csv_dropzone_parser.dart`, `dropzone_watcher_*.dart`, `sqflite_init_*.dart`
-3. **Keep Cross-Platform Guards:** Never import `dart:io` directly inside screens/widgets or drop `kIsWeb` / `_isMobileDevice` checks around `flutter_tts`, `record`, `geolocator`, `sqflite`, or `dart:io` directory watchers (breaks Flutter Web compilation).
-4. **Verify Before Committing UI Work:**
-   ```powershell
-   cd mobile-app
-   dart format --output=none lib test
-   dart run --enable-asserts test/ucpmp_logic_check.dart
-   flutter analyze
-   flutter test
-   ```
+Run inside the app folder you modified:
+```powershell
+flutter pub get
+flutter analyze
+flutter test
+```

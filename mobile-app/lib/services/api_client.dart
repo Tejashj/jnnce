@@ -139,6 +139,48 @@ class PharmaApiClient {
     return data;
   }
 
+  Future<Map<String, dynamic>> repLogin({
+    required String firebaseIdToken,
+  }) async {
+    final resp = await _dio.post(
+      '/api/auth/rep-login',
+      data: {'firebase_id_token': firebaseIdToken},
+    );
+    final data = Map<String, dynamic>.from(resp.data as Map);
+    if (data['org_id'] != null) {
+      setOrgId(data['org_id'].toString());
+    }
+    return data;
+  }
+
+  Future<Map<String, dynamic>> repRegister({
+    required String firebaseIdToken,
+    required String name,
+    String? phone,
+    required String track,
+    required String specialty,
+    required String territory,
+    String? orgId,
+  }) async {
+    final resp = await _dio.post(
+      '/api/auth/rep-register',
+      data: {
+        'firebase_id_token': firebaseIdToken,
+        'name': name,
+        if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
+        'track': track,
+        'specialty': specialty,
+        'territory': territory,
+        if (orgId != null && orgId.trim().isNotEmpty) 'org_id': orgId.trim(),
+      },
+    );
+    final data = Map<String, dynamic>.from(resp.data as Map);
+    if (data['org_id'] != null) {
+      setOrgId(data['org_id'].toString());
+    }
+    return data;
+  }
+
   Future<Map<String, dynamic>> fetchHealth() async {
     final resp = await _dio.get('/health');
     return Map<String, dynamic>.from(resp.data as Map);
@@ -553,5 +595,20 @@ class PharmaApiClient {
       },
     );
     return Map<String, dynamic>.from(resp.data as Map);
+  }
+
+  Future<List<Map<String, dynamic>>> fetchDoctorMslInquiries({
+    String? doctorId,
+    String? orgId,
+  }) async {
+    final resp = await _dio.get(
+      '/api/doctor/msl-inquiries',
+      queryParameters: {
+        if (doctorId != null && doctorId.isNotEmpty) 'doctor_id': doctorId,
+        if (orgId != null && orgId.isNotEmpty) 'org_id': orgId,
+      },
+    );
+    final list = (resp.data['inquiries'] as List?) ?? [];
+    return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
   }
 }

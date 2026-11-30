@@ -140,9 +140,12 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
     final adrs = ((state.safetyEvents['adrs'] as List?) ?? [])
         .map((e) => Map<String, dynamic>.from(e as Map))
         .toList();
-    final inquiries = ((state.safetyEvents['medical_inquiries'] as List?) ?? [])
-        .map((e) => Map<String, dynamic>.from(e as Map))
-        .toList();
+    final rawInquiries = state.doctorMslInquiries.isNotEmpty
+        ? state.doctorMslInquiries
+        : ((state.safetyEvents['medical_inquiries'] as List?) ?? [])
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
+    final inquiries = rawInquiries;
 
     final selectedProdId = (_adrProductId != null && products.any((p) => p.id == _adrProductId))
         ? _adrProductId
@@ -265,9 +268,23 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
                     const Icon(Icons.biotech_outlined, color: Color(0xFF38BDF8), size: 18),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: Text(
-                        '[MSL Inquiry] ${m['doctor_question']}',
-                        style: const TextStyle(fontSize: 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            m['product_code'] != null &&
+                                    m['product_code'].toString().isNotEmpty
+                                ? '[MSL · ${m['product_code']}] ${m['doctor_question']}'
+                                : '[MSL Inquiry] ${m['doctor_question']}',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          if (m['attachment_filename'] != null &&
+                              m['attachment_filename'].toString().isNotEmpty)
+                            Text(
+                              'Attachment: ${m['attachment_filename']}',
+                              style: const TextStyle(fontSize: 10, color: Color(0xFF94A3B8)),
+                            ),
+                        ],
                       ),
                     ),
                     Text(
