@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/institution_auth_provider.dart';
+import '../../theme/pharmalead_theme.dart';
+import '../../theme/pharmalead_widgets.dart';
 
 class ModelGovernanceView extends ConsumerWidget {
   const ModelGovernanceView({super.key});
@@ -50,44 +52,41 @@ class ModelGovernanceView extends ConsumerWidget {
         const SizedBox(height: 16),
 
         // PSI Drift Gauge & RLHF Feedback Counters
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: const Color(0xFF0D131E),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFF1F2A3C)),
-          ),
+        GlassCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'PSI DRIFT GAUGE & RLHF FEEDBACK',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                      color: Color(0xFFF59E0B),
-                    ),
-                  ),
-                  Text(
-                    'PSI: ${psi.toStringAsFixed(4)} (${drift['drift_status'] ?? 'Normal'})',
-                    style: const TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF14B8A6)),
-                  ),
-                ],
+              SectionHeader(
+                icon: Icons.monitor_heart_outlined,
+                title: 'PSI DRIFT GAUGE & RLHF FEEDBACK',
+                accentColor: PharmaLeadColors.warmWarning,
+                trailing: StatusBadge(
+                  label: 'PSI: ${psi.toStringAsFixed(4)} (${drift['drift_status'] ?? 'Normal'})',
+                  color: psi >= 0.25
+                      ? PharmaLeadColors.hotCritical
+                      : PharmaLeadColors.clinicalTealBright,
+                ),
               ),
-              const SizedBox(height: 8),
-              LinearProgressIndicator(
-                value: (psi / 0.35).clamp(0.0, 1.0),
-                minHeight: 10,
-                backgroundColor: const Color(0xFF141C2B),
-                color: psi >= 0.25 ? const Color(0xFFFB7185) : const Color(0xFF14B8A6),
+              const SizedBox(height: 12),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: LinearProgressIndicator(
+                  value: (psi / 0.35).clamp(0.0, 1.0),
+                  minHeight: 10,
+                  backgroundColor: PharmaLeadColors.inputFill,
+                  color: psi >= 0.25
+                      ? PharmaLeadColors.hotCritical
+                      : PharmaLeadColors.clinicalTealBright,
+                ),
               ),
               const SizedBox(height: 10),
               Text(
                 'Model: ${ml['model_version'] ?? 'xgb-calibrated-v1.0.0'} · Positive Feedback: ${ml['feedback_positive'] ?? 0} · Negative: ${ml['feedback_negative'] ?? 0}',
-                style: const TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
+                style: PharmaLeadTheme.numericStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: PharmaLeadColors.textSecondary,
+                ),
               ),
             ],
           ),
@@ -96,30 +95,22 @@ class ModelGovernanceView extends ConsumerWidget {
         const SizedBox(height: 16),
 
         // Cross-Platform Dropzone CSV Importer + Reconciliation Drawer
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: const Color(0xFF0D131E),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFF14B8A6)),
-          ),
+        GlassCard(
+          borderColor: PharmaLeadColors.clinicalTeal.withValues(alpha: 0.6),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'DESKTOP / WEB DROPZONE CSV IMPORTER & RECONCILIATION',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFF14B8A6),
-                ),
+              const SectionHeader(
+                icon: Icons.upload_file_outlined,
+                title: 'DESKTOP / WEB DROPZONE CSV IMPORTER & RECONCILIATION',
+                accentColor: PharmaLeadColors.clinicalTealBright,
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
               Text(
                 notifier.supportsDirectoryWatch
                     ? 'Watching local folder: ${state.dropzoneDirPath}'
                     : 'Mode: Cross-platform File Picker (Select CSV files)',
-                style: const TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
+                style: const TextStyle(fontSize: 12, color: PharmaLeadColors.textSecondary),
               ),
               const SizedBox(height: 12),
               FilledButton.icon(
@@ -142,7 +133,11 @@ class ModelGovernanceView extends ConsumerWidget {
                     title: Text(log.fileName),
                     subtitle: Text(
                       'Clean: ${log.cleanCount} · Malformed: ${log.malformedCount} · ${log.status}',
-                      style: const TextStyle(fontSize: 11),
+                      style: PharmaLeadTheme.numericStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                        color: PharmaLeadColors.textSecondary,
+                      ),
                     ),
                   ),
                 ),
@@ -155,7 +150,7 @@ class ModelGovernanceView extends ConsumerWidget {
                   style: TextStyle(
                     fontWeight: FontWeight.w700,
                     fontSize: 12,
-                    color: Color(0xFFFB7185),
+                    color: PharmaLeadColors.hotCritical,
                   ),
                 ),
                 const SizedBox(height: 6),
@@ -164,12 +159,15 @@ class ModelGovernanceView extends ConsumerWidget {
                     margin: const EdgeInsets.only(bottom: 6),
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF2B121B),
+                      color: PharmaLeadColors.hotCritical.withValues(alpha: 0.14),
                       borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: PharmaLeadColors.hotCritical.withValues(alpha: 0.45),
+                      ),
                     ),
                     child: Text(
                       '${m.fileName} Row #${m.rowNumber}: ${m.errors.join('; ')}',
-                      style: const TextStyle(fontSize: 11, color: Color(0xFFFECDD3)),
+                      style: const TextStyle(fontSize: 11, color: PharmaLeadColors.hotCritical),
                     ),
                   ),
                 ),
@@ -183,28 +181,13 @@ class ModelGovernanceView extends ConsumerWidget {
 
   Widget _metricCard(String label, dynamic val) {
     final numVal = (val as num?)?.toDouble() ?? 0.0;
-    return Container(
-      width: 170,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0D131E),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFF1F2A3C)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: const TextStyle(fontSize: 11, color: Color(0xFF94A3B8))),
-          const SizedBox(height: 6),
-          Text(
-            numVal.toStringAsFixed(4),
-            style: const TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w800,
-              color: Color(0xFF14B8A6),
-            ),
-          ),
-        ],
+    return SizedBox(
+      width: 175,
+      child: AnimatedStatTile(
+        label: label,
+        value: numVal.toStringAsFixed(4),
+        accentColor: PharmaLeadColors.clinicalTealBright,
+        icon: Icons.analytics_outlined,
       ),
     );
   }

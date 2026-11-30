@@ -319,7 +319,10 @@ class _LeadDetail360SheetState extends ConsumerState<_LeadDetail360Sheet> {
                       padding: const EdgeInsets.only(bottom: 6),
                       child: Text(
                         '• ${m['action']} (+${m['score_delta']} → ${m['projected_ml_score']})',
-                        style: PharmaLeadTheme.tabularNumeric(fontSize: 12),
+                        style: PharmaLeadTheme.numericStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     );
                   }),

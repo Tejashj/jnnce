@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/institution_auth_provider.dart';
+import '../../theme/pharmalead_theme.dart';
+import '../../theme/pharmalead_widgets.dart';
 
 class ComplianceRedTeamView extends ConsumerStatefulWidget {
   const ComplianceRedTeamView({super.key});
@@ -49,25 +51,17 @@ class _ComplianceRedTeamViewState extends ConsumerState<ComplianceRedTeamView> {
       padding: const EdgeInsets.all(16),
       children: [
         // Interactive Red-Team Sandbox
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: const Color(0xFF0D131E),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFFF59E0B)),
-          ),
+        GlassCard(
+          borderColor: PharmaLeadColors.warmWarning.withValues(alpha: 0.65),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'UCPMP 2024 & SCHEDULE-J DETERMINISTIC RED-TEAM SANDBOX',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFFF59E0B),
-                ),
+              const SectionHeader(
+                icon: Icons.security_outlined,
+                title: 'UCPMP 2024 & SCHEDULE-J DETERMINISTIC RED-TEAM SANDBOX',
+                accentColor: PharmaLeadColors.warmWarning,
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -110,7 +104,6 @@ class _ComplianceRedTeamViewState extends ConsumerState<ComplianceRedTeamView> {
               TextField(
                 controller: _draftCtrl,
                 maxLines: 3,
-                decoration: const InputDecoration(border: OutlineInputBorder()),
               ),
               const SizedBox(height: 10),
               FilledButton(
@@ -123,32 +116,39 @@ class _ComplianceRedTeamViewState extends ConsumerState<ComplianceRedTeamView> {
                   width: double.infinity,
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: _redTeamResult!['blocked'] == true
-                        ? const Color(0xFF2B121B)
-                        : const Color(0xFF0E2926),
+                    color: (_redTeamResult!['blocked'] == true
+                            ? PharmaLeadColors.hotCritical
+                            : PharmaLeadColors.clinicalTeal)
+                        .withValues(alpha: 0.14),
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
                       color: _redTeamResult!['blocked'] == true
-                          ? const Color(0xFFFB7185)
-                          : const Color(0xFF14B8A6),
+                          ? PharmaLeadColors.hotCritical
+                          : PharmaLeadColors.clinicalTealBright,
                     ),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        _redTeamResult!['blocked'] == true
+                      StatusBadge(
+                        label: _redTeamResult!['blocked'] == true
                             ? 'BLOCKED (${_redTeamResult!['regulation_cited']})'
                             : 'APPROVED',
-                        style: const TextStyle(fontWeight: FontWeight.w800),
+                        color: _redTeamResult!['blocked'] == true
+                            ? PharmaLeadColors.hotCritical
+                            : PharmaLeadColors.compliantGreen,
                       ),
+                      const SizedBox(height: 6),
                       Text(
                         'Violated Rules: ${((_redTeamResult!['violated_rules'] as List?) ?? []).join(', ')}',
                         style: const TextStyle(fontSize: 12),
                       ),
                       Text(
                         'SHA-256 Chain: ${_redTeamResult!['audit_hash'] ?? ''}',
-                        style: const TextStyle(fontSize: 10, color: Color(0xFF94A3B8)),
+                        style: const TextStyle(
+                          fontSize: 10,
+                          color: PharmaLeadColors.textSecondary,
+                        ),
                       ),
                     ],
                   ),
@@ -161,68 +161,62 @@ class _ComplianceRedTeamViewState extends ConsumerState<ComplianceRedTeamView> {
         const SizedBox(height: 16),
 
         // Human-in-the-Loop Approval Queue
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: const Color(0xFF0D131E),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFF1F2A3C)),
-          ),
+        GlassCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'HUMAN-IN-THE-LOOP COMPLIANCE QUEUE (${logs.length})',
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFF14B8A6),
-                ),
+              SectionHeader(
+                icon: Icons.verified_user_outlined,
+                title: 'HUMAN-IN-THE-LOOP COMPLIANCE QUEUE (${logs.length})',
+                accentColor: PharmaLeadColors.clinicalTealBright,
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               ...logs.take(8).map((log) {
                 final status = log['approval_status']?.toString() ?? '';
-                return Card(
-                  color: const Color(0xFF141C2B),
+                return GlassCard(
                   margin: const EdgeInsets.only(bottom: 8),
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Text(
                               log['regulation_cited']?.toString() ?? '',
                               style: const TextStyle(
                                 fontWeight: FontWeight.w700,
-                                color: Color(0xFFF59E0B),
+                                color: PharmaLeadColors.warmWarning,
                               ),
                             ),
-                            Text(status, style: const TextStyle(fontSize: 11)),
+                          ),
+                          const SizedBox(width: 8),
+                          StatusBadge(label: status),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        log['original_draft']?.toString() ?? '',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      if (status == 'Pending_Human_Review') ...[
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            FilledButton(
+                              onPressed: () => _reviewLog(log['id'].toString(), 'Approved'),
+                              child: const Text('Approve'),
+                            ),
+                            const SizedBox(width: 8),
+                            OutlinedButton(
+                              onPressed: () => _reviewLog(log['id'].toString(), 'Rejected'),
+                              child: const Text('Reject'),
+                            ),
                           ],
                         ),
-                        const SizedBox(height: 4),
-                        Text(log['original_draft']?.toString() ?? '', style: const TextStyle(fontSize: 12)),
-                        if (status == 'Pending_Human_Review') ...[
-                          const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              FilledButton(
-                                onPressed: () => _reviewLog(log['id'].toString(), 'Approved'),
-                                child: const Text('Approve'),
-                              ),
-                              const SizedBox(width: 8),
-                              OutlinedButton(
-                                onPressed: () => _reviewLog(log['id'].toString(), 'Rejected'),
-                                child: const Text('Reject'),
-                              ),
-                            ],
-                          ),
-                        ],
                       ],
-                    ),
+                    ],
                   ),
                 );
               }),
@@ -233,32 +227,27 @@ class _ComplianceRedTeamViewState extends ConsumerState<ComplianceRedTeamView> {
         const SizedBox(height: 16),
 
         // Pharmacovigilance ADR & MSL Desk
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: const Color(0xFF0D131E),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFFFB7185)),
-          ),
+        GlassCard(
+          borderColor: PharmaLeadColors.hotCritical.withValues(alpha: 0.55),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'PHARMACOVIGILANCE ADRS (${adrs.length}) & MSL INQUIRIES (${msls.length})',
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFFFB7185),
-                ),
+              SectionHeader(
+                icon: Icons.report_problem_outlined,
+                title: 'PHARMACOVIGILANCE ADRS (${adrs.length}) & MSL INQUIRIES (${msls.length})',
+                accentColor: PharmaLeadColors.hotCritical,
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
               if (adrs.isEmpty && msls.isEmpty)
-                const Text('No ADR escalations or MSL inquiries yet.', style: TextStyle(color: Color(0xFF94A3B8))),
+                const Text(
+                  'No ADR escalations or MSL inquiries yet.',
+                  style: TextStyle(color: PharmaLeadColors.textSecondary),
+                ),
               ...adrs.map((ae) {
                 final m = ae as Map;
                 return ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.warning_amber, color: Color(0xFFFB7185)),
+                  leading: const Icon(Icons.warning_amber, color: PharmaLeadColors.hotCritical),
                   title: Text('${m['severity']} ADR'),
                   subtitle: Text(m['reported_symptoms']?.toString() ?? ''),
                 );
@@ -267,7 +256,7 @@ class _ComplianceRedTeamViewState extends ConsumerState<ComplianceRedTeamView> {
                 final m = inq as Map;
                 return ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.medical_information, color: Color(0xFF38BDF8)),
+                  leading: const Icon(Icons.medical_information, color: PharmaLeadColors.infoSky),
                   title: Text('MSL Inquiry · ${m['status']}'),
                   subtitle: Text(m['doctor_question']?.toString() ?? ''),
                 );

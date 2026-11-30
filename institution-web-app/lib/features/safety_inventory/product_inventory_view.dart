@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/institution_auth_provider.dart';
+import '../../theme/pharmalead_theme.dart';
+import '../../theme/pharmalead_widgets.dart';
 
 class ProductInventoryView extends ConsumerStatefulWidget {
   const ProductInventoryView({super.key});
@@ -123,14 +125,14 @@ class _ProductInventoryViewState extends ConsumerState<ProductInventoryView> {
       case 'Contraindicated':
       case 'EXPIRED_BLOCKED':
       case 'Blocked_Unsafe':
-        return const Color(0xFFFB7185);
+        return PharmaLeadColors.hotCritical;
       case 'Caution':
       case 'EXPIRING_SOON':
       case 'LOW_STOCK':
       case 'Restricted':
-        return const Color(0xFFF59E0B);
+        return PharmaLeadColors.warmWarning;
       default:
-        return const Color(0xFF14B8A6);
+        return PharmaLeadColors.clinicalTealBright;
     }
   }
 
@@ -148,35 +150,21 @@ class _ProductInventoryViewState extends ConsumerState<ProductInventoryView> {
       padding: const EdgeInsets.all(16),
       children: [
         // 1. Medicine Composition & Age-Group Safety Evaluator
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: const Color(0xFF0D131E),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFF14B8A6)),
-          ),
+        GlassCard(
+          borderColor: PharmaLeadColors.clinicalTeal.withValues(alpha: 0.6),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'MEDICINE COMPOSITION & AGE-GROUP SAFETY EVALUATOR (NLP + XAI)',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xFF14B8A6),
-                      ),
-                    ),
-                  ),
-                  Text(
-                    'Org: ${state.activeOrgName}',
-                    style: const TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
-                  ),
-                ],
+              SectionHeader(
+                icon: Icons.verified_outlined,
+                title: 'MEDICINE COMPOSITION & AGE-GROUP SAFETY EVALUATOR (NLP + XAI)',
+                accentColor: PharmaLeadColors.clinicalTealBright,
+                trailing: StatusBadge(
+                  label: state.activeOrgName,
+                  color: PharmaLeadColors.infoSky,
+                ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -197,7 +185,7 @@ class _ProductInventoryViewState extends ConsumerState<ProductInventoryView> {
                     },
                   ),
                   ActionChip(
-                    backgroundColor: const Color(0xFF2B121B),
+                    backgroundColor: PharmaLeadColors.hotCritical.withValues(alpha: 0.16),
                     label: const Text('Preset: Unsafe Rx-on-OTC Pediatric Test'),
                     onPressed: () {
                       setState(() {
@@ -226,7 +214,6 @@ class _ProductInventoryViewState extends ConsumerState<ProductInventoryView> {
                       decoration: const InputDecoration(
                         labelText: 'Medicine Name',
                         isDense: true,
-                        border: OutlineInputBorder(),
                       ),
                     ),
                   ),
@@ -237,7 +224,6 @@ class _ProductInventoryViewState extends ConsumerState<ProductInventoryView> {
                       decoration: const InputDecoration(
                         labelText: 'SKU Code',
                         isDense: true,
-                        border: OutlineInputBorder(),
                       ),
                     ),
                   ),
@@ -248,7 +234,6 @@ class _ProductInventoryViewState extends ConsumerState<ProductInventoryView> {
                       decoration: const InputDecoration(
                         labelText: 'Active Composition & Strengths',
                         isDense: true,
-                        border: OutlineInputBorder(),
                       ),
                     ),
                   ),
@@ -312,20 +297,24 @@ class _ProductInventoryViewState extends ConsumerState<ProductInventoryView> {
                     margin: const EdgeInsets.only(bottom: 10),
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF2B121B),
+                      color: PharmaLeadColors.hotCritical.withValues(alpha: 0.14),
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: const Color(0xFFFB7185)),
+                      border: Border.all(color: PharmaLeadColors.hotCritical),
                     ),
                     child: Text(
                       'UNPRESCRIBED-SALE / AGE-SAFETY ALERT: ${evalMap['xai_safety_rationale'] ?? ''}',
-                      style: const TextStyle(color: Color(0xFFFECDD3), fontSize: 12, fontWeight: FontWeight.w600),
+                      style: const TextStyle(
+                        color: PharmaLeadColors.hotCritical,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF141C2B),
+                    color: PharmaLeadColors.inputFill,
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
                       color: _statusColor(safetyRes['safety_verdict']?.toString() ?? 'Approved'),
@@ -334,17 +323,28 @@ class _ProductInventoryViewState extends ConsumerState<ProductInventoryView> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        'Safety Verdict: ${safetyRes['safety_verdict']} · Score ${safetyRes['safety_score']}/100 · Dispatch Blocked: ${safetyRes['dispatch_blocked']}',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          color: _statusColor(safetyRes['safety_verdict']?.toString() ?? 'Approved'),
-                        ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Safety Verdict: ${safetyRes['safety_verdict']} · Dispatch Blocked: ${safetyRes['dispatch_blocked']}',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                color: _statusColor(safetyRes['safety_verdict']?.toString() ?? 'Approved'),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          StatusBadge(
+                            label: 'Score ${safetyRes['safety_score']}/100',
+                            color: _statusColor(safetyRes['safety_verdict']?.toString() ?? 'Approved'),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 6),
                       Text(
                         evalMap['xai_safety_rationale']?.toString() ?? '',
-                        style: const TextStyle(fontSize: 12, color: Color(0xFFCBD5E1)),
+                        style: const TextStyle(fontSize: 12, color: PharmaLeadColors.textPrimary),
                       ),
                       const SizedBox(height: 10),
                       Wrap(
@@ -355,24 +355,27 @@ class _ProductInventoryViewState extends ConsumerState<ProductInventoryView> {
                           final st = item['status']?.toString() ?? 'Safe';
                           final clr = _statusColor(st);
                           return Container(
-                            width: 195,
-                            padding: const EdgeInsets.all(8),
+                            width: 205,
+                            padding: const EdgeInsets.all(10),
                             decoration: BoxDecoration(
-                              color: clr.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: clr.withValues(alpha: 0.6)),
+                              color: clr.withValues(alpha: 0.10),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: clr.withValues(alpha: 0.5)),
                             ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  '${entry.value}: $st',
-                                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: clr),
+                                StatusBadge(
+                                  label: '${entry.value}: $st',
+                                  color: clr,
                                 ),
-                                const SizedBox(height: 3),
+                                const SizedBox(height: 6),
                                 Text(
                                   item['note']?.toString() ?? '',
-                                  style: const TextStyle(fontSize: 10, color: Color(0xFFCBD5E1)),
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    color: PharmaLeadColors.textSecondary,
+                                  ),
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                 ),
@@ -392,30 +395,25 @@ class _ProductInventoryViewState extends ConsumerState<ProductInventoryView> {
         const SizedBox(height: 16),
 
         // 2. Predictive Batch Stock, Cold-Chain Storage & Shelf-Life Ledger
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: const Color(0xFF0D131E),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFF1F2A3C)),
-          ),
+        GlassCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'PREDICTIVE BATCH STOCK, STORAGE & FEFO SHELF-LIFE LEDGER',
-                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFFF59E0B)),
+              const SectionHeader(
+                icon: Icons.inventory_2_outlined,
+                title: 'PREDICTIVE BATCH STOCK, STORAGE & FEFO SHELF-LIFE LEDGER',
+                accentColor: PharmaLeadColors.warmWarning,
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               Wrap(
                 spacing: 10,
                 runSpacing: 10,
                 children: [
-                  _kpiChip('Total Batches', '${summary['total_batches'] ?? batches.length}', const Color(0xFF38BDF8)),
-                  _kpiChip('Total Units', '${summary['total_units'] ?? 0}', const Color(0xFF14B8A6)),
-                  _kpiChip('Expiring <60d', '${summary['expiring_soon_count'] ?? 0}', const Color(0xFFF59E0B)),
-                  _kpiChip('Expired Blocked', '${summary['expired_blocked_count'] ?? 0}', const Color(0xFFFB7185)),
-                  _kpiChip('Low Stock', '${summary['low_stock_count'] ?? 0}', const Color(0xFFF59E0B)),
+                  _kpiChip('Total Batches', '${summary['total_batches'] ?? batches.length}', PharmaLeadColors.infoSky),
+                  _kpiChip('Total Units', '${summary['total_units'] ?? 0}', PharmaLeadColors.clinicalTealBright),
+                  _kpiChip('Expiring <60d', '${summary['expiring_soon_count'] ?? 0}', PharmaLeadColors.warmWarning),
+                  _kpiChip('Expired Blocked', '${summary['expired_blocked_count'] ?? 0}', PharmaLeadColors.hotCritical),
+                  _kpiChip('Low Stock', '${summary['low_stock_count'] ?? 0}', PharmaLeadColors.warmWarning),
                 ],
               ),
               const SizedBox(height: 14),
@@ -427,49 +425,49 @@ class _ProductInventoryViewState extends ConsumerState<ProductInventoryView> {
                     width: 140,
                     child: TextField(
                       controller: _batchSkuCtrl,
-                      decoration: const InputDecoration(labelText: 'Product SKU', isDense: true, border: OutlineInputBorder()),
+                      decoration: const InputDecoration(labelText: 'Product SKU', isDense: true),
                     ),
                   ),
                   SizedBox(
                     width: 140,
                     child: TextField(
                       controller: _batchNoCtrl,
-                      decoration: const InputDecoration(labelText: 'Batch No', isDense: true, border: OutlineInputBorder()),
+                      decoration: const InputDecoration(labelText: 'Batch No', isDense: true),
                     ),
                   ),
                   SizedBox(
                     width: 90,
                     child: TextField(
                       controller: _qtyCtrl,
-                      decoration: const InputDecoration(labelText: 'Stock Qty', isDense: true, border: OutlineInputBorder()),
+                      decoration: const InputDecoration(labelText: 'Stock Qty', isDense: true),
                     ),
                   ),
                   SizedBox(
                     width: 165,
                     child: TextField(
                       controller: _storageCtrl,
-                      decoration: const InputDecoration(labelText: 'Storage Condition', isDense: true, border: OutlineInputBorder()),
+                      decoration: const InputDecoration(labelText: 'Storage Condition', isDense: true),
                     ),
                   ),
                   SizedBox(
                     width: 120,
                     child: TextField(
                       controller: _mfgCtrl,
-                      decoration: const InputDecoration(labelText: 'Mfg Date', isDense: true, border: OutlineInputBorder()),
+                      decoration: const InputDecoration(labelText: 'Mfg Date', isDense: true),
                     ),
                   ),
                   SizedBox(
                     width: 120,
                     child: TextField(
                       controller: _expCtrl,
-                      decoration: const InputDecoration(labelText: 'Expiry Date', isDense: true, border: OutlineInputBorder()),
+                      decoration: const InputDecoration(labelText: 'Expiry Date', isDense: true),
                     ),
                   ),
                   SizedBox(
                     width: 100,
                     child: TextField(
                       controller: _burnCtrl,
-                      decoration: const InputDecoration(labelText: 'Burn/Day', isDense: true, border: OutlineInputBorder()),
+                      decoration: const InputDecoration(labelText: 'Burn/Day', isDense: true),
                     ),
                   ),
                   FilledButton.icon(
@@ -481,7 +479,13 @@ class _ProductInventoryViewState extends ConsumerState<ProductInventoryView> {
               ),
               if (_batchFeedback != null) ...[
                 const SizedBox(height: 8),
-                Text(_batchFeedback!, style: const TextStyle(fontSize: 12, color: Color(0xFF5EEAD4))),
+                Text(
+                  _batchFeedback!,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: PharmaLeadColors.clinicalTealBright,
+                  ),
+                ),
               ],
               const SizedBox(height: 14),
               ...batches.map((raw) {
@@ -489,14 +493,10 @@ class _ProductInventoryViewState extends ConsumerState<ProductInventoryView> {
                 final status = b['batch_status']?.toString() ?? 'HEALTHY';
                 final clr = _statusColor(status);
                 final pct = ((b['shelf_life_remaining_pct'] as num?)?.toDouble() ?? 0.0) / 100.0;
-                return Container(
+                return GlassCard(
                   margin: const EdgeInsets.only(bottom: 10),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF141C2B),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: clr.withValues(alpha: 0.65)),
-                  ),
+                  padding: const EdgeInsets.all(14),
+                  borderColor: clr.withValues(alpha: 0.55),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -507,35 +507,32 @@ class _ProductInventoryViewState extends ConsumerState<ProductInventoryView> {
                             style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
                           ),
                           const Spacer(),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: clr.withValues(alpha: 0.16),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              status,
-                              style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: clr),
-                            ),
-                          ),
+                          StatusBadge(label: status, color: clr),
                         ],
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 6),
                       Text(
                         'Stock: ${b['stock_quantity']} units · Burn ${b['daily_burn_rate']}/d · Stockout ~${b['predicted_stockout_days']}d · Storage: ${b['storage_condition']} · Expiry: ${b['expiry_date']} (${b['days_until_expiry']}d)',
-                        style: const TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
+                        style: PharmaLeadTheme.numericStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                          color: PharmaLeadColors.textSecondary,
+                        ),
                       ),
-                      const SizedBox(height: 6),
-                      LinearProgressIndicator(
-                        value: pct.clamp(0.0, 1.0),
-                        minHeight: 7,
-                        backgroundColor: const Color(0xFF0D131E),
-                        color: clr,
+                      const SizedBox(height: 8),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(999),
+                        child: LinearProgressIndicator(
+                          value: pct.clamp(0.0, 1.0),
+                          minHeight: 7,
+                          backgroundColor: PharmaLeadColors.inputFill,
+                          color: clr,
+                        ),
                       ),
                       const SizedBox(height: 6),
                       Text(
                         b['recommended_fefo_action']?.toString() ?? '',
-                        style: const TextStyle(fontSize: 11, color: Color(0xFFE2E8F0)),
+                        style: const TextStyle(fontSize: 11, color: PharmaLeadColors.textPrimary),
                       ),
                     ],
                   ),
@@ -552,15 +549,25 @@ class _ProductInventoryViewState extends ConsumerState<ProductInventoryView> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: const Color(0xFF141C2B),
+        color: PharmaLeadColors.inputFill,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withValues(alpha: 0.5)),
+        border: Border.all(color: color.withValues(alpha: 0.45)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(fontSize: 10, color: Color(0xFF94A3B8))),
-          Text(val, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: color)),
+          Text(
+            label,
+            style: const TextStyle(fontSize: 10, color: PharmaLeadColors.textSecondary),
+          ),
+          Text(
+            val,
+            style: PharmaLeadTheme.numericStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: color,
+            ),
+          ),
         ],
       ),
     );

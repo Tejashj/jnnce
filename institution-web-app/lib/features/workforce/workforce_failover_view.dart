@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/institution_auth_provider.dart';
+import '../../theme/pharmalead_theme.dart';
+import '../../theme/pharmalead_widgets.dart';
 
 class WorkforceFailoverView extends ConsumerStatefulWidget {
   const WorkforceFailoverView({super.key});
@@ -233,35 +235,26 @@ class _WorkforceFailoverViewState extends ConsumerState<WorkforceFailoverView> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              'FIELD WORKFORCE (${reps.length} registered)',
-              style: const TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w800,
-                color: Color(0xFF94A3B8),
-              ),
-            ),
-            FilledButton.icon(
-              onPressed: _showAddRepDialog,
-              icon: const Icon(Icons.person_add, size: 18),
-              label: const Text('Add Sales Rep'),
-            ),
-          ],
+        SectionHeader(
+          icon: Icons.groups_outlined,
+          title: 'FIELD WORKFORCE (${reps.length} registered)',
+          accentColor: PharmaLeadColors.textSecondary,
+          trailing: FilledButton.icon(
+            onPressed: _showAddRepDialog,
+            icon: const Icon(Icons.person_add, size: 18),
+            label: const Text('Add Sales Rep'),
+          ),
         ),
         const SizedBox(height: 14),
         if (_failoverBanner != null)
-          Container(
+          GlassCard(
             margin: const EdgeInsets.only(bottom: 14),
             padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: const Color(0xFF141C2B),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: const Color(0xFF14B8A6)),
+            borderColor: PharmaLeadColors.clinicalTeal.withValues(alpha: 0.6),
+            child: Text(
+              _failoverBanner!,
+              style: const TextStyle(color: PharmaLeadColors.clinicalTealBright),
             ),
-            child: Text(_failoverBanner!, style: const TextStyle(color: Color(0xFF5EEAD4))),
           ),
         _buildGroup('CLINICAL MEDICAL REPRESENTATIVES (MR_RX)', rxReps),
         const SizedBox(height: 20),
@@ -274,19 +267,16 @@ class _WorkforceFailoverViewState extends ConsumerState<WorkforceFailoverView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          '$title (${group.length})',
-          style: const TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w800,
-            color: Color(0xFF14B8A6),
-          ),
+        SectionHeader(
+          icon: Icons.badge_outlined,
+          title: '$title (${group.length})',
+          accentColor: PharmaLeadColors.clinicalTealBright,
         ),
         const SizedBox(height: 10),
         if (group.isEmpty)
           const Text(
             'No reps registered in this track yet. Click "Add Sales Rep" to onboard field reps.',
-            style: TextStyle(color: Color(0xFF94A3B8)),
+            style: TextStyle(color: PharmaLeadColors.textSecondary),
           )
         else
           Wrap(
@@ -297,54 +287,74 @@ class _WorkforceFailoverViewState extends ConsumerState<WorkforceFailoverView> {
               final maxCap = (rep['max_capacity'] as num?)?.toInt() ?? 50;
               final winRate = ((rep['historical_win_rate'] as num?)?.toDouble() ?? 0.3) * 100;
               final isAvail = rep['is_available'] == true;
+              final statusClr =
+                  isAvail ? PharmaLeadColors.clinicalTealBright : PharmaLeadColors.hotCritical;
 
-              return Container(
-                width: 280,
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0D131E),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFF1F2A3C)),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                rep['name']?.toString() ?? '',
-                                style: const TextStyle(fontWeight: FontWeight.w700),
-                              ),
-                              Text(
-                                rep['territory_zone']?.toString() ?? '',
-                                style: const TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
-                              ),
-                            ],
+              return SizedBox(
+                width: 290,
+                child: GlassCard(
+                  padding: const EdgeInsets.all(14),
+                  borderColor: statusClr.withValues(alpha: 0.35),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  rep['name']?.toString() ?? '',
+                                  style: const TextStyle(fontWeight: FontWeight.w700),
+                                ),
+                                Text(
+                                  rep['territory_zone']?.toString() ?? '',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: PharmaLeadColors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
+                          Switch(
+                            value: isAvail,
+                            activeThumbColor: PharmaLeadColors.clinicalTealBright,
+                            onChanged: (val) => _toggleRep(rep, val),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Capacity: $active / $maxCap',
+                            style: PharmaLeadTheme.numericStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: PharmaLeadColors.textPrimary,
+                            ),
+                          ),
+                          StatusBadge(
+                            label: 'Win ${winRate.toStringAsFixed(0)}%',
+                            color: PharmaLeadColors.infoSky,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(999),
+                        child: LinearProgressIndicator(
+                          minHeight: 7,
+                          value: (active / (maxCap > 0 ? maxCap : 1)).clamp(0.0, 1.0),
+                          backgroundColor: PharmaLeadColors.inputFill,
+                          color: statusClr,
                         ),
-                        Switch(
-                          value: isAvail,
-                          activeThumbColor: const Color(0xFF14B8A6),
-                          onChanged: (val) => _toggleRep(rep, val),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Capacity: $active / $maxCap · Win Rate: ${winRate.toStringAsFixed(0)}%',
-                      style: const TextStyle(fontSize: 12, color: Color(0xFFCBD5E1)),
-                    ),
-                    const SizedBox(height: 6),
-                    LinearProgressIndicator(
-                      value: (active / (maxCap > 0 ? maxCap : 1)).clamp(0.0, 1.0),
-                      backgroundColor: const Color(0xFF141C2B),
-                      color: isAvail ? const Color(0xFF14B8A6) : const Color(0xFFFB7185),
-                    ),
-                  ],
+                      ),
+                    ],
+                  ),
                 ),
               );
             }).toList(),
