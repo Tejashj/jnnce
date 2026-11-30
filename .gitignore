@@ -11,6 +11,13 @@ backend/serviceAccountKey.json
 # ML Models & Artifacts
 *.pkl
 *.joblib
+backend/ml/*.joblib
+
+# Flutter / Dart Build & Runner Artifacts
+mobile-app/build/
+mobile-app/.dart_tool/
+mobile-app/.flutter-plugins
+mobile-app/.flutter-plugins-dependencies
 
 # JavaScript / Node / Next.js / Electron / React Native
 node_modules/
@@ -31,6 +38,7 @@ venv/
 
 # Local databases & logs
 *.db
+backend/database/*.db
 *.sqlite
 *.sqlite3
 *.log

@@ -57,6 +57,18 @@ services:
         condition: service_healthy
     networks:
       - pharmalead-net
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import os, redis; redis.from_url(os.getenv('REDIS_URL', 'redis://redis:6379/0')).ping()"
+        ]
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 5
 
   discovery-agent:
     build:

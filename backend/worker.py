@@ -1,15 +1,3 @@
-"""
-PharmaLead AI - Async Background Worker (Redis + RQ with Synchronous Fallback).
-
-Handles asynchronous heavy tasks:
-- Batch CSV/JSON lead enrichment & routing (`task_batch_enrich_and_ingest`)
-- OCR invoice / visiting card extraction (`task_process_ocr_document`)
-- SLA breach timer monitoring & alert broadcasting (`task_check_sla_breaches`)
-- Continuous ML drift recalculation (`task_recalculate_ml_drift`)
-
-Automatically falls back to in-process synchronous execution when Redis is
-unreachable or `redis`/`rq` packages are unavailable in minimal local environments.
-"""
 
 from __future__ import annotations
 

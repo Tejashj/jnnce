@@ -21,11 +21,9 @@ RUN pip install --no-cache-dir --upgrade pip && \
 
 COPY backend /app/backend
 
-# Bake ML training artifacts into the image if not already present on disk
-RUN cd /app/backend && \
-    if [ ! -f ml/lead_scoring_model.joblib ]; then \
-        python ml/generate_dataset.py && python ml/train_models.py; \
-    fi
+# Generate container-native ML dataset and calibrated XGBoost/SHAP artifacts during build
+RUN OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python backend/ml/generate_dataset.py && \
+    OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python backend/ml/train_models.py
 
 EXPOSE 8000
 

@@ -1,12 +1,4 @@
-"""
-PharmaLead AI - Interactive Cloud Environment Configurator & Pre-Flight Validator.
 
-Modes:
-  --init     Scaffold and populate `.env`, `backend/.env`, `web-app/.env.local`,
-             and `backend/serviceAccountKey.json` interactively or via CLI flags.
-  --verify   Run live pre-flight checks against Supabase, Firebase Admin/Firestore,
-             Groq, Gemini, and Web App Firebase config consistency.
-"""
 
 from __future__ import annotations
 

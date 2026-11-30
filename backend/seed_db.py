@@ -1,16 +1,3 @@
-"""
-PharmaLead AI - Idempotent Database Seeder Script.
-
-Populates Supabase + Firebase Firestore (when configured) or local SQLite +
-in-memory Firestore fallback with:
-- 1 default pharma tenant
-- 20 sales reps from `backend/ml/seed_reps.json`
-- 15 approved Rx & OTC products
-- 80 realistic leads & opportunities scored via the trained XGBoost model
-- Sample/scheme ledger entries and compliance audit logs
-
-Safe to run multiple times without duplicating rows or inflating counters.
-"""
 
 from __future__ import annotations
 
