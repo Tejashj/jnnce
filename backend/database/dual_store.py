@@ -68,9 +68,23 @@ CREATE TABLE IF NOT EXISTS tenants (
     updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS organizations (
+    org_id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    license_no TEXT NOT NULL,
+    admin_email TEXT NOT NULL,
+    firebase_uid TEXT,
+    org_code TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (admin_email)
+);
+
 CREATE TABLE IF NOT EXISTS sales_reps (
     id TEXT PRIMARY KEY,
     tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    org_id TEXT NOT NULL DEFAULT 'org_default_pharma',
     name TEXT NOT NULL,
     email TEXT NOT NULL,
     role_type TEXT NOT NULL CHECK (role_type IN ('MR_Rx', 'Trade_OTC')),
@@ -92,6 +106,7 @@ CREATE TABLE IF NOT EXISTS sales_reps (
 CREATE TABLE IF NOT EXISTS leads (
     id TEXT PRIMARY KEY,
     tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    org_id TEXT NOT NULL DEFAULT 'org_default_pharma',
     full_name TEXT NOT NULL,
     email TEXT,
     phone TEXT,
@@ -174,10 +189,17 @@ CREATE TABLE IF NOT EXISTS interactions (
 CREATE TABLE IF NOT EXISTS product_catalog (
     id TEXT PRIMARY KEY,
     tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    org_id TEXT NOT NULL DEFAULT 'org_default_pharma',
     sku_code TEXT NOT NULL,
     name TEXT NOT NULL,
     track_type TEXT NOT NULL CHECK (track_type IN ('Rx', 'OTC')),
     therapeutic_category TEXT NOT NULL,
+    composition TEXT NOT NULL DEFAULT '',
+    rx_required INTEGER NOT NULL DEFAULT 1,
+    age_group_suitability TEXT NOT NULL DEFAULT '{}',
+    safety_score REAL NOT NULL DEFAULT 85.0,
+    safety_verdict TEXT NOT NULL DEFAULT 'Approved' CHECK (safety_verdict IN ('Approved', 'Restricted', 'Blocked_Unsafe')),
+    xai_safety_rationale TEXT NOT NULL DEFAULT '',
     approved_indications TEXT,
     contraindications TEXT,
     is_controlled_sedative INTEGER NOT NULL DEFAULT 0,
@@ -187,7 +209,7 @@ CREATE TABLE IF NOT EXISTS product_catalog (
     stock_status TEXT NOT NULL DEFAULT 'In_Stock',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
-    UNIQUE (tenant_id, sku_code)
+    UNIQUE (org_id, sku_code)
 );
 
 CREATE TABLE IF NOT EXISTS sample_and_scheme_ledger (
@@ -206,6 +228,7 @@ CREATE TABLE IF NOT EXISTS sample_and_scheme_ledger (
 CREATE TABLE IF NOT EXISTS compliance_logs (
     id TEXT PRIMARY KEY,
     tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    org_id TEXT NOT NULL DEFAULT 'org_default_pharma',
     lead_id TEXT REFERENCES leads(id) ON DELETE SET NULL,
     rep_id TEXT REFERENCES sales_reps(id) ON DELETE SET NULL,
     original_draft TEXT NOT NULL,
@@ -272,9 +295,51 @@ CREATE TABLE IF NOT EXISTS model_metrics (
     feedback_negative INTEGER NOT NULL DEFAULT 0,
     trained_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS medicine_batches (
+    batch_id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    org_id TEXT NOT NULL DEFAULT 'org_default_pharma',
+    product_code TEXT NOT NULL,
+    batch_number TEXT NOT NULL,
+    stock_quantity INTEGER NOT NULL DEFAULT 0 CHECK (stock_quantity >= 0),
+    storage_condition TEXT NOT NULL DEFAULT 'Room Temp <25C',
+    max_storage_days INTEGER NOT NULL DEFAULT 730 CHECK (max_storage_days > 0),
+    manufactured_date TEXT NOT NULL,
+    expiry_date TEXT NOT NULL,
+    daily_burn_rate REAL NOT NULL DEFAULT 1.0 CHECK (daily_burn_rate >= 0.0),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS clinical_case_prescriptions (
+    case_id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    org_id TEXT NOT NULL DEFAULT 'org_default_pharma',
+    doctor_id TEXT,
+    doctor_name TEXT,
+    doctor_seniority TEXT NOT NULL CHECK (
+        doctor_seniority IN ('Senior_KOL', 'Consultant', 'Junior_Resident')
+    ),
+    hospital_name TEXT NOT NULL,
+    specialty TEXT NOT NULL,
+    case_summary TEXT NOT NULL,
+    peculiar_flags TEXT NOT NULL DEFAULT '[]',
+    prescribed_product_code TEXT NOT NULL,
+    patient_age_group TEXT NOT NULL,
+    outcome_notes TEXT,
+    created_at TEXT NOT NULL
+);
 """
 
-_JSON_ARRAY_FIELDS = {"specialty_tags", "violated_rules"}
+_TABLE_PK: dict[str, str] = {
+    "organizations": "org_id",
+    "medicine_batches": "batch_id",
+    "clinical_case_prescriptions": "case_id",
+}
+
+_JSON_ARRAY_FIELDS = {"specialty_tags", "violated_rules", "peculiar_flags"}
+_JSON_DICT_FIELDS = {"age_group_suitability"}
 _BOOL_FIELDS = {
     "is_active",
     "is_available",
@@ -283,6 +348,7 @@ _BOOL_FIELDS = {
     "sla_breached",
     "overridden_by_manager",
     "is_controlled_sedative",
+    "rx_required",
     "escalated_to_medical_affairs",
     "routed_to_msl",
 }
@@ -308,6 +374,7 @@ class DualStore:
     FIRESTORE_LIVE_LEADS = "live_leads"
     FIRESTORE_LIVE_ALERTS = "live_alerts"
     FIRESTORE_REP_ASSIGNMENTS = "rep_assignments"
+    FIRESTORE_ORGANIZATIONS = "organizations"
 
     def __init__(
         self,
@@ -339,6 +406,7 @@ class DualStore:
             self.FIRESTORE_LIVE_LEADS: {},
             self.FIRESTORE_LIVE_ALERTS: {},
             self.FIRESTORE_REP_ASSIGNMENTS: {},
+            self.FIRESTORE_ORGANIZATIONS: {},
         }
         self._local_fcm_outbox: list[dict[str, Any]] = []
 
@@ -366,8 +434,37 @@ class DualStore:
         self._sqlite_conn = sqlite3.connect(local_db_path, check_same_thread=False)
         self._sqlite_conn.row_factory = sqlite3.Row
         self._sqlite_conn.executescript(_SQLITE_FALLBACK_DDL)
+        self._ensure_sqlite_migrations()
         self._sqlite_conn.commit()
         logger.info("[DualStore] Running in local SQLite fallback mode (%s)", local_db_path)
+
+    def _ensure_sqlite_migrations(self) -> None:
+        """Idempotently add new multi-tenant / safety columns to existing SQLite DB files."""
+        assert self._sqlite_conn is not None
+        alter_columns: dict[str, list[tuple[str, str]]] = {
+            "sales_reps": [("org_id", "TEXT NOT NULL DEFAULT 'org_default_pharma'")],
+            "leads": [("org_id", "TEXT NOT NULL DEFAULT 'org_default_pharma'")],
+            "compliance_logs": [("org_id", "TEXT NOT NULL DEFAULT 'org_default_pharma'")],
+            "product_catalog": [
+                ("org_id", "TEXT NOT NULL DEFAULT 'org_default_pharma'"),
+                ("composition", "TEXT NOT NULL DEFAULT ''"),
+                ("rx_required", "INTEGER NOT NULL DEFAULT 1"),
+                ("age_group_suitability", "TEXT NOT NULL DEFAULT '{}'"),
+                ("safety_score", "REAL NOT NULL DEFAULT 85.0"),
+                ("safety_verdict", "TEXT NOT NULL DEFAULT 'Approved'"),
+                ("xai_safety_rationale", "TEXT NOT NULL DEFAULT ''"),
+            ],
+        }
+        for table, cols in alter_columns.items():
+            existing = {
+                row["name"]
+                for row in self._sqlite_conn.execute(f"PRAGMA table_info({table})").fetchall()
+            }
+            for col_name, col_def in cols:
+                if col_name not in existing:
+                    self._sqlite_conn.execute(
+                        f"ALTER TABLE {table} ADD COLUMN {col_name} {col_def}"
+                    )
 
     @staticmethod
     def _resolve_credentials_path(raw_path: str) -> Path | None:
@@ -417,11 +514,17 @@ class DualStore:
     # Low-level relational helpers (Supabase / SQLite)
     # ------------------------------------------------------------------
     @staticmethod
+    def _pk_col(table: str) -> str:
+        return _TABLE_PK.get(table, "id")
+
+    @staticmethod
     def _serialize_for_sqlite(payload: dict[str, Any]) -> dict[str, Any]:
         serialized: dict[str, Any] = {}
         for k, v in payload.items():
             if k in _JSON_ARRAY_FIELDS and isinstance(v, (list, tuple)):
                 serialized[k] = json.dumps(list(v))
+            elif k in _JSON_DICT_FIELDS and isinstance(v, dict):
+                serialized[k] = json.dumps(v)
             elif k in _BOOL_FIELDS and isinstance(v, bool):
                 serialized[k] = int(v)
             else:
@@ -434,14 +537,18 @@ class DualStore:
         for k in _JSON_ARRAY_FIELDS:
             if k in data and isinstance(data[k], str):
                 data[k] = json.loads(data[k])
+        for k in _JSON_DICT_FIELDS:
+            if k in data and isinstance(data[k], str):
+                data[k] = json.loads(data[k]) if data[k] else {}
         for k in _BOOL_FIELDS:
             if k in data and data[k] is not None:
                 data[k] = bool(data[k])
         return data
 
     def _insert_row(self, table: str, payload: dict[str, Any]) -> dict[str, Any]:
+        pk = self._pk_col(table)
         record = dict(payload)
-        record.setdefault("id", _new_uuid())
+        record.setdefault(pk, _new_uuid())
 
         if self.is_supabase_live and self.supabase is not None:
             response = self.supabase.table(table).insert(record).execute()
@@ -454,42 +561,45 @@ class DualStore:
         sql = f"INSERT INTO {table} ({cols}) VALUES ({placeholders})"
         self._sqlite_conn.execute(sql, list(serialized.values()))
         self._sqlite_conn.commit()
-        return self._get_by_id(table, record["id"]) or record
+        return self._get_by_id(table, record[pk]) or record
 
     def _upsert_row(self, table: str, payload: dict[str, Any]) -> dict[str, Any]:
+        pk = self._pk_col(table)
         record = dict(payload)
-        record.setdefault("id", _new_uuid())
+        record.setdefault(pk, _new_uuid())
 
         if self.is_supabase_live and self.supabase is not None:
             response = self.supabase.table(table).upsert(record).execute()
             return response.data[0] if response.data else record
 
         assert self._sqlite_conn is not None
-        existing = self._get_by_id(table, record["id"])
+        existing = self._get_by_id(table, record[pk])
         if existing is None:
             return self._insert_row(table, record)
-        return self._update_row(table, record["id"], record)
+        return self._update_row(table, record[pk], record)
 
     def _update_row(self, table: str, row_id: str, updates: dict[str, Any]) -> dict[str, Any]:
+        pk = self._pk_col(table)
         if self.is_supabase_live and self.supabase is not None:
-            response = self.supabase.table(table).update(updates).eq("id", row_id).execute()
-            return response.data[0] if response.data else {"id": row_id, **updates}
+            response = self.supabase.table(table).update(updates).eq(pk, row_id).execute()
+            return response.data[0] if response.data else {pk: row_id, **updates}
 
         assert self._sqlite_conn is not None
         serialized = self._serialize_for_sqlite(updates)
         set_clause = ", ".join(f"{col} = ?" for col in serialized.keys())
-        sql = f"UPDATE {table} SET {set_clause} WHERE id = ?"
+        sql = f"UPDATE {table} SET {set_clause} WHERE {pk} = ?"
         self._sqlite_conn.execute(sql, [*serialized.values(), row_id])
         self._sqlite_conn.commit()
-        return self._get_by_id(table, row_id) or {"id": row_id, **updates}
+        return self._get_by_id(table, row_id) or {pk: row_id, **updates}
 
     def _get_by_id(self, table: str, row_id: str) -> dict[str, Any] | None:
+        pk = self._pk_col(table)
         if self.is_supabase_live and self.supabase is not None:
-            response = self.supabase.table(table).select("*").eq("id", row_id).limit(1).execute()
+            response = self.supabase.table(table).select("*").eq(pk, row_id).limit(1).execute()
             return response.data[0] if response.data else None
 
         assert self._sqlite_conn is not None
-        cur = self._sqlite_conn.execute(f"SELECT * FROM {table} WHERE id = ? LIMIT 1", (row_id,))
+        cur = self._sqlite_conn.execute(f"SELECT * FROM {table} WHERE {pk} = ? LIMIT 1", (row_id,))
         row = cur.fetchone()
         return self._deserialize_from_sqlite(row) if row is not None else None
 
@@ -586,9 +696,37 @@ class DualStore:
         payload["updated_at"] = now
         return self._upsert_row("tenants", payload)
 
+    def upsert_organization(self, org_data: dict[str, Any]) -> dict[str, Any]:
+        """Persist a SaaS pharma organization and sync to Firestore `organizations/{org_id}`."""
+        now = _utc_now_iso()
+        payload = {**org_data}
+        payload.setdefault("org_id", f"org_{_new_uuid()[:8]}")
+        payload.setdefault("created_at", now)
+        payload["updated_at"] = now
+        saved = self._upsert_row("organizations", payload)
+        self._mirror_to_firestore(
+            self.FIRESTORE_ORGANIZATIONS,
+            saved["org_id"],
+            {
+                "org_id": saved["org_id"],
+                "tenant_id": saved["tenant_id"],
+                "name": saved["name"],
+                "license_no": saved["license_no"],
+                "admin_email": saved["admin_email"],
+                "firebase_uid": saved.get("firebase_uid"),
+                "org_code": saved.get("org_code"),
+                "created_at": saved.get("created_at", now),
+            },
+        )
+        return saved
+
+    def get_organization(self, org_id: str) -> dict[str, Any] | None:
+        return self._get_by_id("organizations", org_id)
+
     def upsert_sales_rep(self, rep_data: dict[str, Any]) -> dict[str, Any]:
         now = _utc_now_iso()
         payload = {**rep_data}
+        payload.setdefault("org_id", "org_default_pharma")
         payload.setdefault("created_at", now)
         payload["updated_at"] = now
         return self._upsert_row("sales_reps", payload)
@@ -596,14 +734,30 @@ class DualStore:
     def upsert_product(self, product_data: dict[str, Any]) -> dict[str, Any]:
         now = _utc_now_iso()
         payload = {**product_data}
+        payload.setdefault("org_id", "org_default_pharma")
         payload.setdefault("created_at", now)
         payload["updated_at"] = now
         return self._upsert_row("product_catalog", payload)
+
+    def upsert_medicine_batch(self, batch_data: dict[str, Any]) -> dict[str, Any]:
+        now = _utc_now_iso()
+        payload = {**batch_data}
+        payload.setdefault("org_id", "org_default_pharma")
+        payload.setdefault("created_at", now)
+        payload["updated_at"] = now
+        return self._upsert_row("medicine_batches", payload)
+
+    def log_clinical_case(self, case_data: dict[str, Any]) -> dict[str, Any]:
+        payload = {**case_data}
+        payload.setdefault("org_id", "org_default_pharma")
+        payload.setdefault("created_at", _utc_now_iso())
+        return self._upsert_row("clinical_case_prescriptions", payload)
 
     def create_or_update_lead(self, lead_data: dict[str, Any]) -> dict[str, Any]:
         """Persist a lead to Supabase/SQLite and mirror its live state to `live_leads`."""
         now = _utc_now_iso()
         payload = {**lead_data}
+        payload.setdefault("org_id", "org_default_pharma")
         payload.setdefault("created_at", now)
         payload["updated_at"] = now
         saved = self._upsert_row("leads", payload)
@@ -614,6 +768,7 @@ class DualStore:
             {
                 "lead_id": saved["id"],
                 "tenant_id": saved["tenant_id"],
+                "org_id": saved.get("org_id", "org_default_pharma"),
                 "full_name": saved["full_name"],
                 "organization_name": saved.get("organization_name"),
                 "organization_type": saved["organization_type"],
@@ -858,9 +1013,10 @@ class DualStore:
     def log_compliance_check(self, compliance_data: dict[str, Any]) -> dict[str, Any]:
         now = _utc_now_iso()
         payload = {**compliance_data}
+        payload.setdefault("org_id", "org_default_pharma")
         payload.setdefault("created_at", now)
         if not payload.get("audit_hash"):
-            raw = f"{payload.get('tenant_id', '')}|{payload.get('lead_id', '')}|{payload.get('original_draft', '')}|{now}"
+            raw = f"{payload.get('tenant_id', '')}|{payload.get('org_id', '')}|{payload.get('lead_id', '')}|{payload.get('original_draft', '')}|{now}"
             payload["audit_hash"] = hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
         saved = self._insert_row("compliance_logs", payload)
@@ -874,6 +1030,7 @@ class DualStore:
                     "alert_id": alert_id,
                     "alert_category": "COMPLIANCE_REVIEW",
                     "tenant_id": saved["tenant_id"],
+                    "org_id": saved.get("org_id", "org_default_pharma"),
                     "compliance_log_id": saved["id"],
                     "lead_id": saved.get("lead_id"),
                     "rep_id": saved.get("rep_id"),

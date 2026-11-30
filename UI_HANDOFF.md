@@ -53,8 +53,9 @@ Defined in `ThemeData` (`main.dart`) and inline card `BoxDecoration`s across vie
 - Centralize typography (`textTheme`, custom fonts), `cardTheme`, `inputDecorationTheme`, and button styles inside `PharmaLeadUnifiedApp` in `mobile-app/lib/main.dart`.
 - Extract repeated `Container(decoration: BoxDecoration(...))` panels across `lib/screens/` into reusable themed/glassmorphic card widgets inside `lib/widgets/` (for example using `BackdropFilter`, gradients, or subtle border glow) without altering child data bindings.
 - **Responsive Breakpoints (`main.dart`):**
-  - `< 840px`: Compact Field Rep bottom `NavigationBar` (`My Territory`, `Capture Hub`, `Sync & Quotas`) + `Drawer` to jump into Manager screens.
-  - `>= 840px`: Expanded `NavigationRail` (`extended: true` at `>= 1120px`) hosting all **6 Manager views (`0..5`)** and **3 Field views (`6..8`)**.
+  - **Authentication Entry (`AuthScreen`):** Launches in `mobile-app/lib/screens/auth_screen.dart` for Organization Sign In / Registration (`X-Org-ID` tenant scoping + Firebase Auth fallback), with 1-tap `Apex Pharma India` demo bypass.
+  - `< 840px`: Compact Field Rep bottom `NavigationBar` (`My Territory`, `Capture Hub`, `Sync & Quotas`) + `Drawer` to jump into Manager screens & Switch Organization.
+  - `>= 840px`: Expanded `NavigationRail` (`extended: true` at `>= 1120px`) hosting all **7 Manager views (`0..6`)** and **3 Field views (`7..9`)**.
 
 ---
 
@@ -62,20 +63,27 @@ Defined in `ThemeData` (`main.dart`) and inline card `BoxDecoration`s across vie
 
 You can freely redesign layouts, spacing, cards, animations, typography, and chart cosmetics inside any of the screen files below.
 
-### Mobile Field Companion (`< 840px` + Field Rail Tabs `6..8`)
+### Auth & Shared Reusable Components
+| File | Class | UI Sections & Live Capabilities |
+| :--- | :--- | :--- |
+| `mobile-app/lib/screens/auth_screen.dart` | `AuthScreen` | Multi-tenant pharma Organization Sign In & Registration (`POST /api/auth/org-signup` / `org-login`, Firebase Auth optional), endpoint switcher, 1-tap demo org entry. |
+| `mobile-app/lib/widgets/clinical_peer_card.dart` | `ClinicalPeerCard` | Senior KOL → Junior peculiar-case treatment recommendation card (TF-IDF + NetworkX hierarchy + Age-Group Safety verification); embedded in both `KolStockoutView` and `ActionDrawerScreen`. |
+
+### Mobile Field Companion (`< 840px` + Field Rail Tabs `7..9`)
 | File | Class | UI Sections & Live Capabilities |
 | :--- | :--- | :--- |
 | `mobile-app/lib/screens/territory_screen.dart` | `TerritoryScreen` | `Clinical MR (Rx)` / `Trade Rep (OTC)` profile switcher, nearby `<= 2 km` pharmacy stockout radar cards, prioritized lead cards with SLA countdown timers, tap-to-open `ActionDrawerScreen`. |
 | `mobile-app/lib/screens/capture_hub_screen.dart` | `CaptureHubScreen` | Visiting-card / invoice camera & image picker OCR uploader (`ImagePicker` on mobile, `FilePicker` on Web/Desktop), 15s multilingual audio recorder (`Record`) + EN/KN/HI quick presets (including ADR trigger phrase), GPS check-in & debrief submission. |
-| `mobile-app/lib/screens/action_drawer_screen.dart` | `ActionDrawerScreen` | 60s OPD waiting-room flashcard (`live rag` + offline fallback) with `flutter_tts` audio playback, EN/KN/HI objection scripts, UCPMP 2024 sample dispatch stepper (12 packs/yr & `<= 3` patient course lock) or OTC margin slab calculator, ADR escalation modal, consent-gated WhatsApp/Email launch. |
+| `mobile-app/lib/screens/action_drawer_screen.dart` | `ActionDrawerScreen` | 60s OPD waiting-room flashcard (`live rag` + offline fallback) with `flutter_tts` audio playback, EN/KN/HI objection scripts, embedded `ClinicalPeerCard`, UCPMP 2024 sample dispatch stepper (12 packs/yr & `<= 3` patient course lock) or OTC margin slab calculator, ADR escalation modal, consent-gated WhatsApp/Email launch. |
 | `mobile-app/lib/screens/sync_quotas_screen.dart` | `SyncQuotasScreen` | Offline SQLite/memory pending action queue viewer, manual "Sync Now" trigger, and per-doctor Rx UCPMP annual sample cap progress bars. |
 
-### Web & Desktop Admin Console (`>= 840px` Rail Tabs `0..5` + Mobile Drawer)
+### Web & Desktop Admin Console (`>= 840px` Rail Tabs `0..6` + Mobile Drawer)
 | File | Class | UI Sections & Live Capabilities |
 | :--- | :--- | :--- |
 | `mobile-app/lib/screens/manager/command_center_view.dart` | `CommandCenterView` | Dual-track switcher (`All` / `Rx` / `OTC`), natural-language BI Copilot input, "Simulate Conference Surge" button, KPI tiles, and `fl_chart` telemetry charts (source attribution, funnel, territory performance). |
 | `mobile-app/lib/screens/manager/pipeline_manager_view.dart` | `PipelineManagerView`, `_LeadDetail360Sheet` | Searchable + priority-filtered lead table; tapping a row opens `_LeadDetail360Sheet` containing `fl_chart` SHAP `BarChart`, counterfactual What-If tips, stage chips, audited rep reassignment form, and UCPMP quota bar. |
-| `mobile-app/lib/screens/manager/kol_stockout_view.dart` | `KolStockoutView` | 2 km pharmacy stockout alert simulator (`reportStockout`) and KOL supervisor-to-mentee influence network viewer. |
+| `mobile-app/lib/screens/manager/product_inventory_view.dart` | `ProductInventoryView` | Medicine Composition & Age-Group Safety Evaluator (`pediatric_0_12` through `pregnancy` XAI matrix + Unprescribed-Sale Alert banner) + Predictive Batch Stock, Storage & FEFO Shelf-Life Ledger. |
+| `mobile-app/lib/screens/manager/kol_stockout_view.dart` | `KolStockoutView` | 2 km pharmacy stockout alert simulator (`reportStockout`), KOL supervisor-to-mentee influence network viewer, and embedded `ClinicalPeerCard`. |
 | `mobile-app/lib/screens/manager/workforce_failover_view.dart` | `WorkforceFailoverView` | Grouped `MR_Rx` & `Trade_OTC` rep workload cards with live availability / leave toggles that cascade active leads to backup reps. |
 | `mobile-app/lib/screens/manager/compliance_redteam_view.dart` | `ComplianceRedTeamView` | Interactive UCPMP 2024 & Schedule-J red-team firewall sandbox, pending compliance log review actions (approve/reject), and ADR / MSL escalation feed. |
 | `mobile-app/lib/screens/manager/model_governance_view.dart` | `ModelGovernanceView` | Calibrated XGBoost holdout metrics (`Precision`, `Recall`, `F1-Score`, `ROC-AUC`, `Brier Score`), PSI drift status, RLHF feedback counts, cross-platform CSV Dropzone (`FilePicker` + sample CSV seeder + malformed row quarantine log). |

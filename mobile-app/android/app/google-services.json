@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "790997825941",
+    "project_id": "jnnce-785af",
+    "storage_bucket": "jnnce-785af.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:790997825941:android:e5d8174038cffb24e5de9c",
+        "android_client_info": {
+          "package_name": "com.example.pharmalead_mobile"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "790997825941-jufjagql172v5fupqtn4q9id5q6c89ai.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB-70Cj4VFUMQtE8UvqNw1fdv1R3isxb78"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "790997825941-jufjagql172v5fupqtn4q9id5q6c89ai.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

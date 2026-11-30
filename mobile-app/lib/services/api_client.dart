@@ -14,23 +14,94 @@ String resolveDefaultApiBaseUrl() {
 
 class PharmaApiClient {
   final Dio _dio;
+  String _orgId;
 
-  PharmaApiClient({String? baseUrl})
-      : _dio = Dio(
+  PharmaApiClient({String? baseUrl, String orgId = 'org_default_pharma'})
+      : _orgId = orgId,
+        _dio = Dio(
           BaseOptions(
             baseUrl: baseUrl ?? resolveDefaultApiBaseUrl(),
             connectTimeout: const Duration(seconds: 6),
             receiveTimeout: const Duration(seconds: 15),
           ),
-        );
+        ) {
+    _dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          options.headers['X-Org-ID'] = _orgId;
+          handler.next(options);
+        },
+      ),
+    );
+  }
 
   String get baseUrl => _dio.options.baseUrl;
+  String get orgId => _orgId;
 
   void setBaseUrl(String newBaseUrl) {
     final cleaned = newBaseUrl.trim().replaceAll(RegExp(r'/$'), '');
     if (cleaned.isNotEmpty) {
       _dio.options.baseUrl = cleaned;
     }
+  }
+
+  void setOrgId(String newOrgId) {
+    final cleaned = newOrgId.trim();
+    if (cleaned.isNotEmpty) {
+      _orgId = cleaned;
+    }
+  }
+
+  Future<Map<String, dynamic>> orgSignup({
+    required String name,
+    required String licenseNo,
+    required String adminEmail,
+    String? password,
+    String? firebaseIdToken,
+    String city = 'Bengaluru',
+  }) async {
+    final resp = await _dio.post(
+      '/api/auth/org-signup',
+      data: {
+        'name': name,
+        'license_no': licenseNo,
+        'admin_email': adminEmail,
+        if (password != null && password.isNotEmpty) 'password': password,
+        if (firebaseIdToken != null && firebaseIdToken.isNotEmpty)
+          'firebase_id_token': firebaseIdToken,
+        'city': city,
+      },
+    );
+    final data = Map<String, dynamic>.from(resp.data as Map);
+    if (data['org_id'] != null) {
+      setOrgId(data['org_id'].toString());
+    }
+    return data;
+  }
+
+  Future<Map<String, dynamic>> orgLogin({
+    String? adminEmail,
+    String? orgCode,
+    String? orgId,
+    String? password,
+    String? firebaseIdToken,
+  }) async {
+    final resp = await _dio.post(
+      '/api/auth/org-login',
+      data: {
+        if (adminEmail != null && adminEmail.isNotEmpty) 'admin_email': adminEmail,
+        if (orgCode != null && orgCode.isNotEmpty) 'org_code': orgCode,
+        if (orgId != null && orgId.isNotEmpty) 'org_id': orgId,
+        if (password != null && password.isNotEmpty) 'password': password,
+        if (firebaseIdToken != null && firebaseIdToken.isNotEmpty)
+          'firebase_id_token': firebaseIdToken,
+      },
+    );
+    final data = Map<String, dynamic>.from(resp.data as Map);
+    if (data['org_id'] != null) {
+      setOrgId(data['org_id'].toString());
+    }
+    return data;
   }
 
   Future<Map<String, dynamic>> fetchHealth() async {
@@ -311,6 +382,55 @@ class PharmaApiClient {
         'mode': mode,
         'objection': objection,
         'language': language,
+      },
+    );
+    return Map<String, dynamic>.from(resp.data as Map);
+  }
+
+  Future<Map<String, dynamic>> registerProduct(Map<String, dynamic> payload) async {
+    final resp = await _dio.post('/api/products/register', data: payload);
+    return Map<String, dynamic>.from(resp.data as Map);
+  }
+
+  Future<Map<String, dynamic>> addInventoryBatch(Map<String, dynamic> payload) async {
+    final resp = await _dio.post('/api/inventory/batches', data: payload);
+    return Map<String, dynamic>.from(resp.data as Map);
+  }
+
+  Future<Map<String, dynamic>> fetchInventoryStatus({String? productCode}) async {
+    final resp = await _dio.get(
+      '/api/inventory/status',
+      queryParameters: productCode != null ? {'product_code': productCode} : null,
+    );
+    return Map<String, dynamic>.from(resp.data as Map);
+  }
+
+  Future<Map<String, dynamic>> createClinicalCase(Map<String, dynamic> payload) async {
+    final resp = await _dio.post('/api/clinical/cases', data: payload);
+    return Map<String, dynamic>.from(resp.data as Map);
+  }
+
+  Future<List<Map<String, dynamic>>> fetchClinicalCases() async {
+    final resp = await _dio.get('/api/clinical/cases');
+    final list = (resp.data['cases'] as List?) ?? [];
+    return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
+  Future<Map<String, dynamic>> recommendForJunior({
+    required String juniorHospital,
+    required String specialty,
+    required String patientAgeGroup,
+    required String caseDescription,
+    int topK = 5,
+  }) async {
+    final resp = await _dio.post(
+      '/api/clinical/recommend-for-junior',
+      data: {
+        'junior_hospital': juniorHospital,
+        'specialty': specialty,
+        'patient_age_group': patientAgeGroup,
+        'case_description': caseDescription,
+        'top_k': topK,
       },
     );
     return Map<String, dynamic>.from(resp.data as Map);

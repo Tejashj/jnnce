@@ -14,10 +14,6 @@ BEGIN
     RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
-
--- ----------------------------------------------------------------------------
--- 1. tenants (Multi-tenant isolation for pharma organizations)
--- ----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS tenants (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     name TEXT NOT NULL,
@@ -31,13 +27,28 @@ CREATE TABLE IF NOT EXISTS tenants (
 CREATE TRIGGER trg_tenants_updated_at
     BEFORE UPDATE ON tenants
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE TABLE IF NOT EXISTS organizations (
+    org_id TEXT PRIMARY KEY,
+    tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    license_no TEXT NOT NULL,
+    admin_email TEXT NOT NULL,
+    firebase_uid TEXT,
+    org_code TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (admin_email)
+);
 
--- ----------------------------------------------------------------------------
--- 2. sales_reps (Medical Representatives & OTC Trade Executives)
--- ----------------------------------------------------------------------------
+CREATE INDEX IF NOT EXISTS idx_organizations_tenant ON organizations (tenant_id, admin_email);
+
+CREATE TRIGGER trg_organizations_updated_at
+    BEFORE UPDATE ON organizations
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 CREATE TABLE IF NOT EXISTS sales_reps (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    org_id TEXT NOT NULL DEFAULT 'org_default_pharma',
     name TEXT NOT NULL,
     email TEXT NOT NULL,
     role_type TEXT NOT NULL CHECK (role_type IN ('MR_Rx', 'Trade_OTC')),
@@ -57,6 +68,7 @@ CREATE TABLE IF NOT EXISTS sales_reps (
 );
 
 CREATE INDEX IF NOT EXISTS idx_sales_reps_tenant_role ON sales_reps (tenant_id, role_type, is_available);
+CREATE INDEX IF NOT EXISTS idx_sales_reps_org ON sales_reps (org_id, role_type, is_available);
 CREATE INDEX IF NOT EXISTS idx_sales_reps_territory ON sales_reps (tenant_id, territory_zone);
 CREATE INDEX IF NOT EXISTS idx_sales_reps_specialty_tags ON sales_reps USING GIN (specialty_tags);
 
@@ -70,6 +82,7 @@ CREATE TRIGGER trg_sales_reps_updated_at
 CREATE TABLE IF NOT EXISTS leads (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    org_id TEXT NOT NULL DEFAULT 'org_default_pharma',
     full_name TEXT NOT NULL,
     email TEXT,
     phone TEXT,
@@ -106,6 +119,7 @@ CREATE TABLE IF NOT EXISTS leads (
 );
 
 CREATE INDEX IF NOT EXISTS idx_leads_tenant_status ON leads (tenant_id, status, priority);
+CREATE INDEX IF NOT EXISTS idx_leads_org ON leads (org_id, track_type, priority);
 CREATE INDEX IF NOT EXISTS idx_leads_assigned_rep ON leads (tenant_id, assigned_rep_id);
 CREATE INDEX IF NOT EXISTS idx_leads_sla_monitor ON leads (tenant_id, sla_breached, sla_deadline_at)
     WHERE sla_breached = FALSE AND sla_deadline_at IS NOT NULL;
@@ -189,10 +203,17 @@ CREATE INDEX IF NOT EXISTS idx_interactions_rep_created ON interactions (tenant_
 CREATE TABLE IF NOT EXISTS product_catalog (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    org_id TEXT NOT NULL DEFAULT 'org_default_pharma',
     sku_code TEXT NOT NULL,
     name TEXT NOT NULL,
     track_type TEXT NOT NULL CHECK (track_type IN ('Rx', 'OTC')),
     therapeutic_category TEXT NOT NULL,
+    composition TEXT NOT NULL DEFAULT '',
+    rx_required BOOLEAN NOT NULL DEFAULT TRUE,
+    age_group_suitability JSONB NOT NULL DEFAULT '{}'::jsonb,
+    safety_score DOUBLE PRECISION NOT NULL DEFAULT 85.0,
+    safety_verdict TEXT NOT NULL DEFAULT 'Approved' CHECK (safety_verdict IN ('Approved', 'Restricted', 'Blocked_Unsafe')),
+    xai_safety_rationale TEXT NOT NULL DEFAULT '',
     approved_indications TEXT,
     contraindications TEXT,
     is_controlled_sedative BOOLEAN NOT NULL DEFAULT FALSE,
@@ -202,10 +223,11 @@ CREATE TABLE IF NOT EXISTS product_catalog (
     stock_status TEXT NOT NULL DEFAULT 'In_Stock',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    UNIQUE (tenant_id, sku_code)
+    UNIQUE (org_id, sku_code)
 );
 
 CREATE INDEX IF NOT EXISTS idx_product_catalog_tenant_track ON product_catalog (tenant_id, track_type, stock_status);
+CREATE INDEX IF NOT EXISTS idx_product_catalog_org ON product_catalog (org_id, track_type, safety_verdict);
 
 CREATE TRIGGER trg_product_catalog_updated_at
     BEFORE UPDATE ON product_catalog
@@ -236,6 +258,7 @@ CREATE INDEX IF NOT EXISTS idx_sample_ledger_rep ON sample_and_scheme_ledger (te
 CREATE TABLE IF NOT EXISTS compliance_logs (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    org_id TEXT NOT NULL DEFAULT 'org_default_pharma',
     lead_id UUID REFERENCES leads(id) ON DELETE SET NULL,
     rep_id UUID REFERENCES sales_reps(id) ON DELETE SET NULL,
     original_draft TEXT NOT NULL,
@@ -253,6 +276,7 @@ CREATE TABLE IF NOT EXISTS compliance_logs (
 );
 
 CREATE INDEX IF NOT EXISTS idx_compliance_logs_status ON compliance_logs (tenant_id, approval_status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_compliance_logs_org ON compliance_logs (org_id, approval_status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_compliance_logs_audit_hash ON compliance_logs (audit_hash);
 
 -- ----------------------------------------------------------------------------
@@ -333,3 +357,52 @@ CREATE TABLE IF NOT EXISTS model_metrics (
 );
 
 CREATE INDEX IF NOT EXISTS idx_model_metrics_version ON model_metrics (model_version, trained_at DESC);
+
+-- ----------------------------------------------------------------------------
+-- 14. medicine_batches (Batch Stock, Cold-Chain Storage & Shelf-Life Ledger)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS medicine_batches (
+    batch_id TEXT PRIMARY KEY,
+    tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    org_id TEXT NOT NULL DEFAULT 'org_default_pharma',
+    product_code TEXT NOT NULL,
+    batch_number TEXT NOT NULL,
+    stock_quantity INTEGER NOT NULL DEFAULT 0 CHECK (stock_quantity >= 0),
+    storage_condition TEXT NOT NULL DEFAULT 'Room Temp <25C',
+    max_storage_days INTEGER NOT NULL DEFAULT 730 CHECK (max_storage_days > 0),
+    manufactured_date DATE NOT NULL,
+    expiry_date DATE NOT NULL,
+    daily_burn_rate DOUBLE PRECISION NOT NULL DEFAULT 1.0 CHECK (daily_burn_rate >= 0.0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_medicine_batches_org ON medicine_batches (org_id, product_code, expiry_date ASC);
+
+CREATE TRIGGER trg_medicine_batches_updated_at
+    BEFORE UPDATE ON medicine_batches
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- ----------------------------------------------------------------------------
+-- 15. clinical_case_prescriptions (Senior KOL -> Junior Peculiar-Case Ledger)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS clinical_case_prescriptions (
+    case_id TEXT PRIMARY KEY,
+    tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    org_id TEXT NOT NULL DEFAULT 'org_default_pharma',
+    doctor_id TEXT,
+    doctor_name TEXT,
+    doctor_seniority TEXT NOT NULL CHECK (
+        doctor_seniority IN ('Senior_KOL', 'Consultant', 'Junior_Resident')
+    ),
+    hospital_name TEXT NOT NULL,
+    specialty TEXT NOT NULL,
+    case_summary TEXT NOT NULL,
+    peculiar_flags JSONB NOT NULL DEFAULT '[]'::jsonb,
+    prescribed_product_code TEXT NOT NULL,
+    patient_age_group TEXT NOT NULL,
+    outcome_notes TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_clinical_cases_org ON clinical_case_prescriptions (org_id, specialty, doctor_seniority, created_at DESC);

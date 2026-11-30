@@ -9,6 +9,7 @@ import '../services/api_client.dart';
 import '../services/csv_dropzone_parser.dart';
 import '../services/dropzone_watcher_stub.dart'
     if (dart.library.io) '../services/dropzone_watcher_io.dart';
+import '../services/firebase_client.dart';
 import '../services/offline_db.dart';
 
 class DropzoneFileLog {
@@ -50,6 +51,15 @@ class FieldAppState {
   final double currentLng;
   final String apiBaseUrl;
   final String? statusBanner;
+  final bool isAuthenticated;
+  final String activeOrgId;
+  final String activeOrgName;
+  final String? orgCode;
+  final String? adminEmail;
+  final Map<String, dynamic> inventoryStatus;
+  final List<Map<String, dynamic>> clinicalCases;
+  final Map<String, dynamic>? latestSafetyRegistration;
+  final Map<String, dynamic>? peerRecommendationResult;
 
   const FieldAppState({
     this.activeRole = RepRoleProfile.mrRx,
@@ -74,6 +84,15 @@ class FieldAppState {
     this.currentLng = 77.5946,
     this.apiBaseUrl = '',
     this.statusBanner,
+    this.isAuthenticated = false,
+    this.activeOrgId = 'org_default_pharma',
+    this.activeOrgName = 'Apex Pharma India',
+    this.orgCode = 'PL-APEX01',
+    this.adminEmail = 'admin@apexpharma.in',
+    this.inventoryStatus = const {'summary': {}, 'batches': []},
+    this.clinicalCases = const [],
+    this.latestSafetyRegistration,
+    this.peerRecommendationResult,
   });
 
   List<LeadItem> get roleLeads {
@@ -123,6 +142,15 @@ class FieldAppState {
     double? currentLng,
     String? apiBaseUrl,
     String? statusBanner,
+    bool? isAuthenticated,
+    String? activeOrgId,
+    String? activeOrgName,
+    String? orgCode,
+    String? adminEmail,
+    Map<String, dynamic>? inventoryStatus,
+    List<Map<String, dynamic>>? clinicalCases,
+    Map<String, dynamic>? latestSafetyRegistration,
+    Map<String, dynamic>? peerRecommendationResult,
   }) {
     return FieldAppState(
       activeRole: activeRole ?? this.activeRole,
@@ -147,6 +175,15 @@ class FieldAppState {
       currentLng: currentLng ?? this.currentLng,
       apiBaseUrl: apiBaseUrl ?? this.apiBaseUrl,
       statusBanner: statusBanner,
+      isAuthenticated: isAuthenticated ?? this.isAuthenticated,
+      activeOrgId: activeOrgId ?? this.activeOrgId,
+      activeOrgName: activeOrgName ?? this.activeOrgName,
+      orgCode: orgCode ?? this.orgCode,
+      adminEmail: adminEmail ?? this.adminEmail,
+      inventoryStatus: inventoryStatus ?? this.inventoryStatus,
+      clinicalCases: clinicalCases ?? this.clinicalCases,
+      latestSafetyRegistration: latestSafetyRegistration ?? this.latestSafetyRegistration,
+      peerRecommendationResult: peerRecommendationResult ?? this.peerRecommendationResult,
     );
   }
 }
@@ -287,6 +324,8 @@ class FieldAppNotifier extends StateNotifier<FieldAppState> {
         _api.fetchComplianceLogs(),
         _api.fetchPharmacovigilance(),
         _api.fetchMlMetrics(),
+        _api.fetchInventoryStatus(),
+        _api.fetchClinicalCases(),
       ]);
       state = state.copyWith(
         telemetry: results[0] as Map<String, dynamic>,
@@ -295,10 +334,142 @@ class FieldAppNotifier extends StateNotifier<FieldAppState> {
         complianceLogs: results[3] as List<Map<String, dynamic>>,
         safetyEvents: results[4] as Map<String, dynamic>,
         mlMetrics: results[5] as Map<String, dynamic>,
+        inventoryStatus: results[6] as Map<String, dynamic>,
+        clinicalCases: results[7] as List<Map<String, dynamic>>,
       );
     } catch (_) {
       // Offline / backend not running
     }
+  }
+
+  Future<String?> signupOrganization({
+    required String name,
+    required String licenseNo,
+    required String adminEmail,
+    required String password,
+    String city = 'Bengaluru',
+  }) async {
+    try {
+      final idToken = await FirebaseClient.tryGetIdToken(
+        email: adminEmail,
+        password: password,
+        createAccount: true,
+      );
+      final resp = await _api.orgSignup(
+        name: name,
+        licenseNo: licenseNo,
+        adminEmail: adminEmail,
+        password: password,
+        firebaseIdToken: idToken,
+        city: city,
+      );
+      state = state.copyWith(
+        isAuthenticated: true,
+        activeOrgId: resp['org_id']?.toString() ?? 'org_default_pharma',
+        activeOrgName: resp['org_name']?.toString() ?? name,
+        orgCode: resp['org_code']?.toString(),
+        adminEmail: resp['admin_email']?.toString() ?? adminEmail,
+        statusBanner: 'Organization "$name" provisioned (${resp['org_code']}).',
+      );
+      await refreshData();
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  Future<String?> loginOrganization({
+    String? adminEmail,
+    String? orgCode,
+    String? orgId,
+    String? password,
+  }) async {
+    try {
+      String? idToken;
+      if (adminEmail != null && adminEmail.isNotEmpty && password != null && password.isNotEmpty) {
+        idToken = await FirebaseClient.tryGetIdToken(
+          email: adminEmail,
+          password: password,
+          createAccount: false,
+        );
+      }
+      final resp = await _api.orgLogin(
+        adminEmail: adminEmail,
+        orgCode: orgCode,
+        orgId: orgId,
+        password: password,
+        firebaseIdToken: idToken,
+      );
+      state = state.copyWith(
+        isAuthenticated: true,
+        activeOrgId: resp['org_id']?.toString() ?? 'org_default_pharma',
+        activeOrgName: resp['org_name']?.toString() ?? 'Pharma Organization',
+        orgCode: resp['org_code']?.toString(),
+        adminEmail: resp['admin_email']?.toString() ?? adminEmail,
+        statusBanner: 'Signed into ${resp['org_name']} (${resp['org_id']}).',
+      );
+      await refreshData();
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  Future<void> enterDefaultDemoOrg() async {
+    _api.setOrgId('org_default_pharma');
+    state = state.copyWith(
+      isAuthenticated: true,
+      activeOrgId: 'org_default_pharma',
+      activeOrgName: 'Apex Pharma India',
+      orgCode: 'PL-APEX01',
+      adminEmail: 'admin@apexpharma.in',
+    );
+    await refreshData();
+  }
+
+  Future<void> logoutOrganization() async {
+    await FirebaseClient.signOut();
+    _api.setOrgId('org_default_pharma');
+    state = state.copyWith(
+      isAuthenticated: false,
+      latestSafetyRegistration: null,
+      peerRecommendationResult: null,
+    );
+  }
+
+  Future<Map<String, dynamic>> registerMedicineProduct(Map<String, dynamic> payload) async {
+    final res = await _api.registerProduct(payload);
+    state = state.copyWith(latestSafetyRegistration: res);
+    await refreshData();
+    return res;
+  }
+
+  Future<Map<String, dynamic>> addMedicineBatch(Map<String, dynamic> payload) async {
+    final res = await _api.addInventoryBatch(payload);
+    await refreshManagerData();
+    return res;
+  }
+
+  Future<Map<String, dynamic>> recommendForJuniorCase({
+    required String juniorHospital,
+    required String specialty,
+    required String patientAgeGroup,
+    required String caseDescription,
+  }) async {
+    final res = await _api.recommendForJunior(
+      juniorHospital: juniorHospital,
+      specialty: specialty,
+      patientAgeGroup: patientAgeGroup,
+      caseDescription: caseDescription,
+    );
+    state = state.copyWith(peerRecommendationResult: res);
+    return res;
+  }
+
+  Future<Map<String, dynamic>> logClinicalCase(Map<String, dynamic> payload) async {
+    final res = await _api.createClinicalCase(payload);
+    await refreshManagerData();
+    return res;
   }
 
   Future<CsvParseResult> processCsvContent(String fileName, String csvText) async {

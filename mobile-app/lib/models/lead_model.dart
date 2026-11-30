@@ -143,6 +143,12 @@ class ProductItem {
   final int annualSampleCap;
   final double mrpInr;
   final double retailerMarginPct;
+  final String composition;
+  final bool rxRequired;
+  final Map<String, dynamic> ageGroupSuitability;
+  final double safetyScore;
+  final String safetyVerdict;
+  final String xaiSafetyRationale;
 
   const ProductItem({
     required this.id,
@@ -156,9 +162,16 @@ class ProductItem {
     required this.annualSampleCap,
     required this.mrpInr,
     required this.retailerMarginPct,
+    this.composition = '',
+    this.rxRequired = true,
+    this.ageGroupSuitability = const {},
+    this.safetyScore = 85.0,
+    this.safetyVerdict = 'Approved',
+    this.xaiSafetyRationale = '',
   });
 
   factory ProductItem.fromJson(Map<String, dynamic> json) {
+    final rawSuitability = json['age_group_suitability'];
     return ProductItem(
       id: json['id']?.toString() ?? '',
       skuCode: json['sku_code']?.toString() ?? '',
@@ -172,6 +185,16 @@ class ProductItem {
       annualSampleCap: (json['ucpcp_annual_sample_cap'] as num?)?.toInt() ?? 12,
       mrpInr: (json['mrp_inr'] as num?)?.toDouble() ?? 150.0,
       retailerMarginPct: (json['retailer_margin_pct'] as num?)?.toDouble() ?? 20.0,
+      composition: json['composition']?.toString() ?? '',
+      rxRequired: json['rx_required'] == null
+          ? (json['track_type']?.toString() ?? 'Rx') == 'Rx'
+          : (json['rx_required'] == true || json['rx_required'] == 1),
+      ageGroupSuitability: rawSuitability is Map
+          ? Map<String, dynamic>.from(rawSuitability)
+          : const {},
+      safetyScore: (json['safety_score'] as num?)?.toDouble() ?? 85.0,
+      safetyVerdict: json['safety_verdict']?.toString() ?? 'Approved',
+      xaiSafetyRationale: json['xai_safety_rationale']?.toString() ?? '',
     );
   }
 }

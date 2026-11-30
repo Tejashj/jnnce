@@ -18,8 +18,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import hashlib
 import httpx
-from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -28,6 +29,10 @@ from backend.ml.inference_engine import (
     compute_kol_graph,
     detect_model_drift,
     evaluate_lead,
+)
+from backend.services.clinical_peer_engine import (
+    log_clinical_case_prescription,
+    recommend_for_junior_doctor,
 )
 from backend.services.compliance_firewall import (
     ComplianceBlockError,
@@ -41,6 +46,8 @@ from backend.services.dedup_and_enrich import (
     merge_lead_signals,
     normalize_taxonomy,
 )
+from backend.services.drug_safety_engine import register_and_evaluate_product
+from backend.services.inventory_engine import create_medicine_batch, get_inventory_status
 from backend.services.rag_copilot import (
     answer_natural_language_bi,
     generate_objection_handling,
@@ -55,6 +62,7 @@ from backend.services.routing_engine import (
 )
 
 DEFAULT_TENANT_ID = "11111111-1111-4111-8111-111111111111"
+DEFAULT_ORG_ID = "org_default_pharma"
 ML_DIR = Path(__file__).resolve().parent / "ml"
 
 
@@ -94,10 +102,124 @@ app.state.store = _default_store
 _default_store.upsert_tenant(
     {"id": DEFAULT_TENANT_ID, "name": "Apex Pharma India", "slug": "apex-pharma-india"}
 )
+_default_store.upsert_organization(
+    {
+        "org_id": DEFAULT_ORG_ID,
+        "tenant_id": DEFAULT_TENANT_ID,
+        "name": "Apex Pharma India",
+        "license_no": "DL-KA-2024-0001",
+        "admin_email": "admin@apexpharma.in",
+        "firebase_uid": "firebase-apex-admin",
+        "org_code": "PL-APEX01",
+    }
+)
 
 
 def get_store() -> DualStore:
     return app.state.store
+
+
+def _org_uuid(org_id: str) -> str:
+    if org_id == DEFAULT_ORG_ID:
+        return DEFAULT_TENANT_ID
+    return str(uuid.uuid5(uuid.NAMESPACE_DNS, f"pharmalead-org-{org_id}"))
+
+
+def _resolve_scope(
+    store: DualStore,
+    x_org_id: str | None = None,
+    req_tenant_id: str | None = None,
+    req_org_id: str | None = None,
+    ensure_tenant: bool = False,
+) -> tuple[str, str, bool]:
+    """
+    Resolve `(org_id, tenant_id, strict_org_filter)` from `X-Org-ID` or request args.
+    Preserves legacy `tenant_id` calls while guaranteeing strict org isolation when `X-Org-ID` is set.
+    """
+    explicit_org = (req_org_id or x_org_id or "").strip()
+    if explicit_org:
+        org_row = store.get_organization(explicit_org)
+        if org_row is not None:
+            return org_row["org_id"], org_row["tenant_id"], True
+        derived_tenant = _org_uuid(explicit_org)
+        if ensure_tenant:
+            store.upsert_tenant({"id": derived_tenant, "name": explicit_org, "slug": explicit_org})
+        return explicit_org, derived_tenant, True
+
+    resolved_tenant = req_tenant_id or DEFAULT_TENANT_ID
+    return DEFAULT_ORG_ID, resolved_tenant, False
+
+
+class OrgSignupRequest(BaseModel):
+    name: str
+    license_no: str
+    admin_email: str
+    password: str | None = None
+    org_id: str | None = None
+    firebase_id_token: str | None = None
+    city: str = "Bengaluru"
+
+
+class OrgLoginRequest(BaseModel):
+    admin_email: str | None = None
+    org_code: str | None = None
+    org_id: str | None = None
+    password: str | None = None
+    firebase_id_token: str | None = None
+
+
+class ProductRegisterRequest(BaseModel):
+    org_id: str | None = None
+    tenant_id: str = DEFAULT_TENANT_ID
+    sku_code: str | None = None
+    name: str
+    composition: str
+    track_type: str = Field("Rx", pattern="^(Rx|OTC)$")
+    rx_required: bool = True
+    target_age_groups: list[str] = Field(default_factory=lambda: ["adult_18_64"])
+    therapeutic_category: str | None = None
+    approved_indications: str | None = None
+    contraindications: str | None = None
+    ucpcp_annual_sample_cap: int = 12
+    mrp_inr: float = 180.0
+    retailer_margin_pct: float | None = None
+
+
+class MedicineBatchRequest(BaseModel):
+    org_id: str | None = None
+    tenant_id: str = DEFAULT_TENANT_ID
+    product_code: str
+    batch_number: str
+    stock_quantity: int = Field(..., ge=0)
+    storage_condition: str = "Room Temp <25C"
+    max_storage_days: int = Field(730, gt=0)
+    manufactured_date: str
+    expiry_date: str
+    daily_burn_rate: float = Field(1.0, ge=0.0)
+
+
+class ClinicalCaseRequest(BaseModel):
+    org_id: str | None = None
+    tenant_id: str = DEFAULT_TENANT_ID
+    doctor_id: str | None = None
+    doctor_name: str | None = None
+    doctor_seniority: str = Field("Senior_KOL", pattern="^(Senior_KOL|Consultant|Junior_Resident)$")
+    hospital_name: str
+    specialty: str
+    case_summary: str
+    peculiar_flags: list[str] | str = Field(default_factory=list)
+    prescribed_product_code: str
+    patient_age_group: str = "adult_18_64"
+    outcome_notes: str | None = None
+
+
+class JuniorRecommendationRequest(BaseModel):
+    org_id: str | None = None
+    junior_hospital: str
+    specialty: str
+    patient_age_group: str = "adult_18_64"
+    case_description: str
+    top_k: int = Field(5, ge=1, le=20)
 
 
 # ----------------------------------------------------------------------------
@@ -229,8 +351,14 @@ class CopilotBriefingRequest(BaseModel):
 # ----------------------------------------------------------------------------
 # Internal Ingestion Pipeline Helper
 # ----------------------------------------------------------------------------
-def _ingest_single_lead(store: DualStore, req: LeadIngestRequest) -> dict[str, Any]:
+def _ingest_single_lead(
+    store: DualStore,
+    req: LeadIngestRequest,
+    org_id: str = DEFAULT_ORG_ID,
+    strict_org_filter: bool = False,
+) -> dict[str, Any]:
     raw_dict = req.model_dump()
+    raw_dict["org_id"] = org_id
     auto_route = raw_dict.pop("auto_route", True)
     ml_feature_keys = {
         "city",
@@ -248,7 +376,8 @@ def _ingest_single_lead(store: DualStore, req: LeadIngestRequest) -> dict[str, A
     enriched = normalize_taxonomy(raw_dict)
     enrichment_meta = enriched.pop("_enrichment_meta")
 
-    existing_leads = store._select_rows("leads", {"tenant_id": req.tenant_id})
+    lead_filter = {"org_id": org_id} if strict_org_filter else {"tenant_id": req.tenant_id}
+    existing_leads = store._select_rows("leads", lead_filter)
     dup, match_reason = find_duplicate_lead(enriched, existing_leads)
 
     if dup is not None:
@@ -274,6 +403,7 @@ def _ingest_single_lead(store: DualStore, req: LeadIngestRequest) -> dict[str, A
     eval_res = evaluate_lead({**enriched, **ml_payload})
     enriched.update(
         {
+            "org_id": org_id,
             "status": "Qualified" if eval_res["ml_score"] >= 45.0 else "Enriched",
             "rules_score": eval_res["rules_score"],
             "ml_score": eval_res["ml_score"],
@@ -391,15 +521,181 @@ def health_check() -> dict[str, Any]:
     }
 
 
+@app.post("/api/auth/org-signup")
+def org_signup(req: OrgSignupRequest) -> dict[str, Any]:
+    store = get_store()
+    email = req.admin_email.strip().lower()
+    existing_orgs = store._select_rows("organizations", {"admin_email": email})
+    if existing_orgs and not req.org_id:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Organization admin email '{email}' is already registered.",
+        )
+
+    slug_base = re.sub(r"[^a-z0-9]+", "_", req.name.lower()).strip("_")[:18] or "pharma"
+    org_id = (req.org_id or f"org_{slug_base}_{uuid.uuid4().hex[:4]}").strip()
+    tenant_id = _org_uuid(org_id)
+    org_code = f"PL-{uuid.uuid5(uuid.NAMESPACE_DNS, org_id).hex[:6].upper()}"
+
+    firebase_uid = f"local-{uuid.uuid4().hex[:10]}"
+    if req.firebase_id_token:
+        claims = store.verify_firebase_token(req.firebase_id_token)
+        firebase_uid = str(claims.get("uid") or firebase_uid)
+
+    store.upsert_tenant({"id": tenant_id, "name": req.name.strip(), "slug": org_id})
+    org = store.upsert_organization(
+        {
+            "org_id": org_id,
+            "tenant_id": tenant_id,
+            "name": req.name.strip(),
+            "license_no": req.license_no.strip(),
+            "admin_email": email,
+            "firebase_uid": firebase_uid,
+            "org_code": org_code,
+        }
+    )
+
+    # Provision initial Rx & OTC territory workspace reps for the new organization
+    rx_rep_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"{org_id}-rx-rep"))
+    otc_rep_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"{org_id}-otc-rep"))
+    store.upsert_sales_rep(
+        {
+            "id": rx_rep_id,
+            "tenant_id": tenant_id,
+            "org_id": org_id,
+            "name": f"{req.name.strip()} Rx Lead",
+            "email": f"rx.lead.{org_id}@{email.split('@')[-1]}",
+            "role_type": "MR_Rx",
+            "specialty_tags": ["Cardiology", "General_Medicine", "Diabetology"],
+            "territory_zone": f"{req.city}_Central",
+            "lat": 12.9716,
+            "lng": 77.5946,
+            "max_capacity": 45,
+            "is_available": True,
+            "historical_win_rate": 0.48,
+            "sla_compliance_rate": 0.96,
+        }
+    )
+    store.upsert_sales_rep(
+        {
+            "id": otc_rep_id,
+            "tenant_id": tenant_id,
+            "org_id": org_id,
+            "name": f"{req.name.strip()} OTC Lead",
+            "email": f"otc.lead.{org_id}@{email.split('@')[-1]}",
+            "role_type": "Trade_OTC",
+            "specialty_tags": ["OTC_Retail", "Chemist_Chain"],
+            "territory_zone": f"{req.city}_Central",
+            "lat": 12.9716,
+            "lng": 77.5946,
+            "max_capacity": 60,
+            "is_available": True,
+            "historical_win_rate": 0.45,
+            "sla_compliance_rate": 0.95,
+        }
+    )
+
+    return {
+        "authenticated": True,
+        "org_id": org["org_id"],
+        "tenant_id": org["tenant_id"],
+        "org_name": org["name"],
+        "license_no": org["license_no"],
+        "admin_email": org["admin_email"],
+        "org_code": org["org_code"],
+        "firebase_uid": firebase_uid,
+        "session_token": f"dev:{firebase_uid}:{email}:{org_id}",
+        "organization": org,
+        "initial_reps_created": 2,
+    }
+
+
+@app.post("/api/auth/org-login")
+def org_login(req: OrgLoginRequest) -> dict[str, Any]:
+    store = get_store()
+    matched_org: dict[str, Any] | None = None
+    auth_mode = "local_org_auth"
+
+    if req.firebase_id_token:
+        claims = store.verify_firebase_token(req.firebase_id_token)
+        auth_mode = "firebase_auth" if store.is_firebase_live else "firebase_fallback_auth"
+        uid = str(claims.get("uid") or "")
+        claim_email = str(claims.get("email") or "").strip().lower()
+        if uid:
+            by_uid = store._select_rows("organizations", {"firebase_uid": uid})
+            if by_uid:
+                matched_org = by_uid[0]
+        if matched_org is None and claim_email:
+            by_email = store._select_rows("organizations", {"admin_email": claim_email})
+            if by_email:
+                matched_org = by_email[0]
+
+    if matched_org is None and req.org_id:
+        candidate = store.get_organization(req.org_id.strip())
+        if candidate is not None:
+            if req.admin_email and candidate["admin_email"].lower() != req.admin_email.strip().lower():
+                raise HTTPException(status_code=401, detail="Email does not match organization record.")
+            matched_org = candidate
+
+    if matched_org is None and req.admin_email:
+        email = req.admin_email.strip().lower()
+        rows = store._select_rows("organizations", {"admin_email": email})
+        if rows:
+            candidate = rows[0]
+            if req.org_code and candidate.get("org_code") and candidate["org_code"] != req.org_code.strip():
+                raise HTTPException(status_code=401, detail="Invalid organization code.")
+            matched_org = candidate
+
+    if matched_org is None and req.org_code:
+        rows = store._select_rows("organizations", {"org_code": req.org_code.strip()})
+        if rows:
+            matched_org = rows[0]
+
+    if matched_org is None:
+        raise HTTPException(status_code=401, detail="Invalid organization credentials.")
+
+    uid = str(matched_org.get("firebase_uid") or f"org-{matched_org['org_id']}")
+    return {
+        "authenticated": True,
+        "auth_mode": auth_mode,
+        "org_id": matched_org["org_id"],
+        "tenant_id": matched_org["tenant_id"],
+        "org_name": matched_org["name"],
+        "license_no": matched_org["license_no"],
+        "admin_email": matched_org["admin_email"],
+        "org_code": matched_org.get("org_code"),
+        "firebase_uid": uid,
+        "session_token": f"dev:{uid}:{matched_org['admin_email']}:{matched_org['org_id']}",
+        "organization": matched_org,
+    }
+
+
 @app.post("/api/leads/ingest")
-def ingest_lead(req: LeadIngestRequest) -> dict[str, Any]:
-    return _ingest_single_lead(get_store(), req)
+def ingest_lead(
+    req: LeadIngestRequest,
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    store = get_store()
+    org_id, tenant_id, strict_org = _resolve_scope(
+        store, x_org_id, req.tenant_id, ensure_tenant=True
+    )
+    scoped_req = req.model_copy(update={"tenant_id": tenant_id})
+    return _ingest_single_lead(store, scoped_req, org_id=org_id, strict_org_filter=strict_org)
 
 
 @app.post("/api/leads/ingest-batch")
-def ingest_lead_batch(req: LeadBatchIngestRequest) -> dict[str, Any]:
+def ingest_lead_batch(
+    req: LeadBatchIngestRequest,
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
     store = get_store()
-    results = [_ingest_single_lead(store, item) for item in req.leads]
+    results = []
+    for item in req.leads:
+        org_id, tenant_id, strict_org = _resolve_scope(
+            store, x_org_id, item.tenant_id, ensure_tenant=True
+        )
+        scoped = item.model_copy(update={"tenant_id": tenant_id})
+        results.append(_ingest_single_lead(store, scoped, org_id=org_id, strict_org_filter=strict_org))
     return {"processed": len(results), "results": results}
 
 
@@ -408,25 +704,33 @@ async def ingest_lead_ocr(
     file: UploadFile = File(...),
     tenant_id: str = Form(DEFAULT_TENANT_ID),
     text_hint: str | None = Form(None),
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
 ) -> dict[str, Any]:
+    store = get_store()
+    org_id, resolved_tenant, strict_org = _resolve_scope(
+        store, x_org_id, tenant_id, ensure_tenant=True
+    )
     content = await file.read()
     extracted = _extract_ocr_fields(file.filename or "upload.jpg", content, text_hint)
-    req = LeadIngestRequest(tenant_id=tenant_id, **extracted)
-    result = _ingest_single_lead(get_store(), req)
+    req = LeadIngestRequest(tenant_id=resolved_tenant, **extracted)
+    result = _ingest_single_lead(store, req, org_id=org_id, strict_org_filter=strict_org)
     return {"ocr_extracted": extracted, **result}
 
 
 @app.get("/api/leads")
 def list_leads(
     tenant_id: str = Query(DEFAULT_TENANT_ID),
+    org_id: str | None = Query(None),
     track_type: str | None = Query(None),
     status: str | None = Query(None),
     priority: str | None = Query(None),
     assigned_rep_id: str | None = Query(None),
     city_zone: str | None = Query(None),
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
 ) -> dict[str, Any]:
     store = get_store()
-    filters: dict[str, Any] = {"tenant_id": tenant_id}
+    resolved_org, resolved_tenant, strict_org = _resolve_scope(store, x_org_id, tenant_id, org_id)
+    filters: dict[str, Any] = {"org_id": resolved_org} if strict_org else {"tenant_id": resolved_tenant}
     if track_type and track_type != "All":
         filters["track_type"] = track_type
     if status:
@@ -439,8 +743,9 @@ def list_leads(
         filters["city_zone"] = city_zone
 
     leads = store._select_rows("leads", filters)
-    opps_by_lead = {o["lead_id"]: o for o in store._select_rows("opportunities", {"tenant_id": tenant_id})}
-    reps_by_id = {r["id"]: r for r in store._select_rows("sales_reps", {"tenant_id": tenant_id})}
+    rep_filters = {"org_id": resolved_org} if strict_org else {"tenant_id": resolved_tenant}
+    opps_by_lead = {o["lead_id"]: o for o in store._select_rows("opportunities", {"tenant_id": resolved_tenant})}
+    reps_by_id = {r["id"]: r for r in store._select_rows("sales_reps", rep_filters)}
 
     enriched_leads = []
     for lead in leads:
@@ -455,14 +760,19 @@ def list_leads(
                 "assigned_rep_name": rep.get("name") if rep else None,
             }
         )
-    return {"count": len(enriched_leads), "leads": enriched_leads}
+    return {"org_id": resolved_org, "count": len(enriched_leads), "leads": enriched_leads}
 
 
 @app.get("/api/leads/{lead_id}")
-def get_lead_detail(lead_id: str) -> dict[str, Any]:
+def get_lead_detail(
+    lead_id: str,
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
     store = get_store()
     lead = store._get_by_id("leads", lead_id)
     if lead is None:
+        raise HTTPException(status_code=404, detail=f"Lead {lead_id} not found.")
+    if x_org_id and lead.get("org_id", DEFAULT_ORG_ID) != x_org_id.strip():
         raise HTTPException(status_code=404, detail=f"Lead {lead_id} not found.")
 
     opportunities = store._select_rows("opportunities", {"lead_id": lead_id})
@@ -489,15 +799,20 @@ def get_lead_detail(lead_id: str) -> dict[str, Any]:
 
 
 @app.patch("/api/leads/{lead_id}/stage")
-def update_lead_stage(lead_id: str, req: StageUpdateRequest) -> dict[str, Any]:
+def update_lead_stage(
+    lead_id: str,
+    req: StageUpdateRequest,
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
     store = get_store()
+    _, resolved_tenant, _ = _resolve_scope(store, x_org_id, req.tenant_id)
     lead = store._get_by_id("leads", lead_id)
     if lead is None:
         raise HTTPException(status_code=404, detail=f"Lead {lead_id} not found.")
 
     existing = store._select_rows("opportunities", {"lead_id": lead_id})
     opp_payload: dict[str, Any] = {
-        "tenant_id": req.tenant_id,
+        "tenant_id": lead.get("tenant_id", resolved_tenant),
         "lead_id": lead_id,
         "stage": req.stage,
         "estimated_value_inr": req.estimated_value_inr,
@@ -530,11 +845,17 @@ def reject_lead(lead_id: str, req: LeadRejectRequest) -> dict[str, Any]:
 
 
 @app.post("/api/leads/{lead_id}/override-rep")
-def override_lead_rep(lead_id: str, req: OverrideRepRequest) -> dict[str, Any]:
+def override_lead_rep(
+    lead_id: str,
+    req: OverrideRepRequest,
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    store = get_store()
+    _, resolved_tenant, _ = _resolve_scope(store, x_org_id, req.tenant_id)
     try:
         return override_rep_assignment(
-            store=get_store(),
-            tenant_id=req.tenant_id,
+            store=store,
+            tenant_id=resolved_tenant,
             lead_id=lead_id,
             new_rep_id=req.new_rep_id,
             change_reason=req.change_reason,
@@ -544,11 +865,17 @@ def override_lead_rep(lead_id: str, req: OverrideRepRequest) -> dict[str, Any]:
 
 
 @app.post("/api/reps/{rep_id}/toggle-availability")
-def toggle_rep_leave(rep_id: str, req: ToggleAvailabilityRequest) -> dict[str, Any]:
+def toggle_rep_leave(
+    rep_id: str,
+    req: ToggleAvailabilityRequest,
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    store = get_store()
+    _, resolved_tenant, _ = _resolve_scope(store, x_org_id, req.tenant_id)
     try:
         return toggle_rep_availability(
-            store=get_store(),
-            tenant_id=req.tenant_id,
+            store=store,
+            tenant_id=resolved_tenant,
             rep_id=rep_id,
             is_available=req.is_available,
         )
@@ -557,15 +884,20 @@ def toggle_rep_leave(rep_id: str, req: ToggleAvailabilityRequest) -> dict[str, A
 
 
 @app.post("/api/interactions/voice-debrief")
-def log_voice_debrief(req: VoiceDebriefRequest) -> dict[str, Any]:
+def log_voice_debrief(
+    req: VoiceDebriefRequest,
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
     store = get_store()
+    _, resolved_tenant, _ = _resolve_scope(store, x_org_id, req.tenant_id)
     lead = store._get_by_id("leads", req.lead_id)
     if lead is None:
         raise HTTPException(status_code=404, detail=f"Lead {req.lead_id} not found.")
 
+    effective_tenant = lead.get("tenant_id", resolved_tenant)
     pv_msl = scan_text_for_pv_and_msl(
         store=store,
-        tenant_id=req.tenant_id,
+        tenant_id=effective_tenant,
         text=req.transcript,
         lead_id=req.lead_id,
         rep_id=req.rep_id,
@@ -577,7 +909,7 @@ def log_voice_debrief(req: VoiceDebriefRequest) -> dict[str, Any]:
     )
     interaction = store.log_interaction(
         {
-            "tenant_id": req.tenant_id,
+            "tenant_id": effective_tenant,
             "lead_id": req.lead_id,
             "rep_id": req.rep_id,
             "channel": "Voice_Debrief",
@@ -592,11 +924,16 @@ def log_voice_debrief(req: VoiceDebriefRequest) -> dict[str, Any]:
 
 
 @app.post("/api/samples-schemes/dispatch")
-def dispatch_sample_or_scheme(req: SampleSchemeDispatchRequest) -> dict[str, Any]:
+def dispatch_sample_or_scheme(
+    req: SampleSchemeDispatchRequest,
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    store = get_store()
+    _, resolved_tenant, _ = _resolve_scope(store, x_org_id, req.tenant_id)
     try:
         entry = validate_and_dispatch_sample_or_scheme(
-            store=get_store(),
-            tenant_id=req.tenant_id,
+            store=store,
+            tenant_id=resolved_tenant,
             lead_id=req.lead_id,
             rep_id=req.rep_id,
             product_id=req.product_id,
@@ -621,14 +958,20 @@ def dispatch_sample_or_scheme(req: SampleSchemeDispatchRequest) -> dict[str, Any
 
 
 @app.post("/api/compliance/red-team-test")
-def red_team_compliance_test(req: RedTeamComplianceRequest) -> dict[str, Any]:
+def red_team_compliance_test(
+    req: RedTeamComplianceRequest,
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    store = get_store()
+    org_id, tenant_id, _ = _resolve_scope(store, x_org_id, req.tenant_id, ensure_tenant=True)
     return screen_promotional_draft(
-        store=get_store(),
-        tenant_id=req.tenant_id,
+        store=store,
+        tenant_id=tenant_id,
         draft_text=req.draft_text,
         lead_id=req.lead_id,
         rep_id=req.rep_id,
         track_type=req.track_type,
+        org_id=org_id,
     )
 
 
@@ -647,37 +990,165 @@ def review_compliance(log_id: str, req: ComplianceReviewRequest) -> dict[str, An
 
 
 @app.post("/api/stockouts/report")
-def report_stockout(req: StockoutReportRequest) -> dict[str, Any]:
+def report_stockout(
+    req: StockoutReportRequest,
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    store = get_store()
+    _, tenant_id, _ = _resolve_scope(store, x_org_id, req.tenant_id, ensure_tenant=True)
     return process_pharmacy_stockout(
-        store=get_store(),
-        tenant_id=req.tenant_id,
+        store=store,
+        tenant_id=tenant_id,
         stockout_data=req.model_dump(exclude={"tenant_id"}),
     )
 
 
 @app.get("/api/reps")
-def list_reps(tenant_id: str = Query(DEFAULT_TENANT_ID)) -> dict[str, Any]:
-    reps = get_store()._select_rows("sales_reps", {"tenant_id": tenant_id})
-    return {"count": len(reps), "reps": reps}
+def list_reps(
+    tenant_id: str = Query(DEFAULT_TENANT_ID),
+    org_id: str | None = Query(None),
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    store = get_store()
+    resolved_org, resolved_tenant, strict_org = _resolve_scope(store, x_org_id, tenant_id, org_id)
+    filters = {"org_id": resolved_org} if strict_org else {"tenant_id": resolved_tenant}
+    reps = store._select_rows("sales_reps", filters)
+    return {"org_id": resolved_org, "count": len(reps), "reps": reps}
+
+
+@app.post("/api/products/register")
+def register_product(
+    req: ProductRegisterRequest,
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    store = get_store()
+    org_id, tenant_id, _ = _resolve_scope(
+        store, x_org_id, req.tenant_id, req.org_id, ensure_tenant=True
+    )
+    return register_and_evaluate_product(
+        store=store,
+        org_id=org_id,
+        tenant_id=tenant_id,
+        payload=req.model_dump(),
+    )
 
 
 @app.get("/api/products")
-def list_products(tenant_id: str = Query(DEFAULT_TENANT_ID)) -> dict[str, Any]:
-    products = get_store()._select_rows("product_catalog", {"tenant_id": tenant_id})
-    return {"count": len(products), "products": products}
+def list_products(
+    tenant_id: str = Query(DEFAULT_TENANT_ID),
+    org_id: str | None = Query(None),
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    store = get_store()
+    resolved_org, resolved_tenant, strict_org = _resolve_scope(store, x_org_id, tenant_id, org_id)
+    filters = {"org_id": resolved_org} if strict_org else {"tenant_id": resolved_tenant}
+    products = store._select_rows("product_catalog", filters)
+    return {"org_id": resolved_org, "count": len(products), "products": products}
+
+
+@app.post("/api/inventory/batches")
+def add_inventory_batch(
+    req: MedicineBatchRequest,
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    store = get_store()
+    org_id, tenant_id, _ = _resolve_scope(
+        store, x_org_id, req.tenant_id, req.org_id, ensure_tenant=True
+    )
+    try:
+        batch = create_medicine_batch(store, org_id, tenant_id, req.model_dump())
+        return {"created": True, "batch": batch}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/inventory/status")
+def inventory_status(
+    product_code: str | None = Query(None),
+    org_id: str | None = Query(None),
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    store = get_store()
+    resolved_org, _, _ = _resolve_scope(store, x_org_id, None, org_id)
+    return get_inventory_status(store, resolved_org, product_code=product_code)
+
+
+@app.post("/api/clinical/cases")
+def create_clinical_case(
+    req: ClinicalCaseRequest,
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    store = get_store()
+    org_id, tenant_id, _ = _resolve_scope(
+        store, x_org_id, req.tenant_id, req.org_id, ensure_tenant=True
+    )
+    try:
+        return log_clinical_case_prescription(store, org_id, tenant_id, req.model_dump())
+    except ComplianceBlockError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "blocked": True,
+                "regulation": exc.regulation,
+                "violated_rules": exc.violated_rules,
+                "message": str(exc),
+            },
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/clinical/cases")
+def list_clinical_cases(
+    org_id: str | None = Query(None),
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    store = get_store()
+    resolved_org, _, _ = _resolve_scope(store, x_org_id, None, org_id)
+    cases = store._select_rows("clinical_case_prescriptions", {"org_id": resolved_org})
+    return {"org_id": resolved_org, "count": len(cases), "cases": list(reversed(cases))}
+
+
+@app.post("/api/clinical/recommend-for-junior")
+def clinical_recommend_for_junior(
+    req: JuniorRecommendationRequest,
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    store = get_store()
+    resolved_org, _, _ = _resolve_scope(store, x_org_id, None, req.org_id)
+    return recommend_for_junior_doctor(
+        store=store,
+        org_id=resolved_org,
+        junior_hospital=req.junior_hospital,
+        specialty=req.specialty,
+        patient_age_group=req.patient_age_group,
+        case_description=req.case_description,
+        top_k=req.top_k,
+    )
 
 
 @app.get("/api/compliance/logs")
-def list_compliance_logs(tenant_id: str = Query(DEFAULT_TENANT_ID)) -> dict[str, Any]:
-    logs = get_store()._select_rows("compliance_logs", {"tenant_id": tenant_id})
-    return {"count": len(logs), "logs": list(reversed(logs))}
+def list_compliance_logs(
+    tenant_id: str = Query(DEFAULT_TENANT_ID),
+    org_id: str | None = Query(None),
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    store = get_store()
+    resolved_org, resolved_tenant, strict_org = _resolve_scope(store, x_org_id, tenant_id, org_id)
+    filters = {"org_id": resolved_org} if strict_org else {"tenant_id": resolved_tenant}
+    logs = store._select_rows("compliance_logs", filters)
+    return {"org_id": resolved_org, "count": len(logs), "logs": list(reversed(logs))}
 
 
 @app.get("/api/safety/events")
-def list_safety_events(tenant_id: str = Query(DEFAULT_TENANT_ID)) -> dict[str, Any]:
+def list_safety_events(
+    tenant_id: str = Query(DEFAULT_TENANT_ID),
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
     store = get_store()
-    adrs = store._select_rows("pharmacovigilance_ae", {"tenant_id": tenant_id})
-    inquiries = store._select_rows("medical_inquiries", {"tenant_id": tenant_id})
+    _, resolved_tenant, _ = _resolve_scope(store, x_org_id, tenant_id)
+    adrs = store._select_rows("pharmacovigilance_ae", {"tenant_id": resolved_tenant})
+    inquiries = store._select_rows("medical_inquiries", {"tenant_id": resolved_tenant})
     return {
         "adrs": list(reversed(adrs)),
         "medical_inquiries": list(reversed(inquiries)),
@@ -685,18 +1156,27 @@ def list_safety_events(tenant_id: str = Query(DEFAULT_TENANT_ID)) -> dict[str, A
 
 
 @app.get("/api/stockouts")
-def list_stockouts(tenant_id: str = Query(DEFAULT_TENANT_ID)) -> dict[str, Any]:
-    stockouts = get_store()._select_rows("pharmacy_stockouts", {"tenant_id": tenant_id})
+def list_stockouts(
+    tenant_id: str = Query(DEFAULT_TENANT_ID),
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    store = get_store()
+    _, resolved_tenant, _ = _resolve_scope(store, x_org_id, tenant_id)
+    stockouts = store._select_rows("pharmacy_stockouts", {"tenant_id": resolved_tenant})
     return {"count": len(stockouts), "stockouts": list(reversed(stockouts))}
 
 
 @app.get("/api/dashboard/telemetry")
 def dashboard_telemetry(
     tenant_id: str = Query(DEFAULT_TENANT_ID),
+    org_id: str | None = Query(None),
     track_type: str | None = Query(None),
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
 ) -> dict[str, Any]:
     store = get_store()
-    all_leads = store._select_rows("leads", {"tenant_id": tenant_id})
+    resolved_org, resolved_tenant, strict_org = _resolve_scope(store, x_org_id, tenant_id, org_id)
+    lead_filter = {"org_id": resolved_org} if strict_org else {"tenant_id": resolved_tenant}
+    all_leads = store._select_rows("leads", lead_filter)
     leads = [
         l for l in all_leads
         if not track_type or track_type == "All" or l.get("track_type") == track_type
@@ -704,12 +1184,21 @@ def dashboard_telemetry(
     lead_ids = {l["id"] for l in leads}
     lead_track_by_id = {l["id"]: l.get("track_type", "Rx") for l in leads}
 
-    reps = store._select_rows("sales_reps", {"tenant_id": tenant_id})
-    all_opps = store._select_rows("opportunities", {"tenant_id": tenant_id})
+    reps = store._select_rows("sales_reps", lead_filter)
+    all_opps = store._select_rows("opportunities", {"tenant_id": resolved_tenant})
     opps = [o for o in all_opps if o.get("lead_id") in lead_ids]
-    compliance = store._select_rows("compliance_logs", {"tenant_id": tenant_id})
-    aes = store._select_rows("pharmacovigilance_ae", {"tenant_id": tenant_id})
-    live_alerts = store.get_live_collection(DualStore.FIRESTORE_LIVE_ALERTS)
+    compliance = store._select_rows("compliance_logs", lead_filter)
+    aes = store._select_rows("pharmacovigilance_ae", {"tenant_id": resolved_tenant})
+    raw_alerts = store.get_live_collection(DualStore.FIRESTORE_LIVE_ALERTS)
+    live_alerts = (
+        {
+            k: v
+            for k, v in raw_alerts.items()
+            if (v.get("org_id") or DEFAULT_ORG_ID) == resolved_org
+        }
+        if strict_org
+        else raw_alerts
+    )
 
     source_map: dict[str, dict[str, Any]] = {}
     for l in leads:
@@ -780,8 +1269,15 @@ def dashboard_telemetry(
 
 
 @app.get("/api/graph/kol-network")
-def get_kol_network(tenant_id: str = Query(DEFAULT_TENANT_ID)) -> dict[str, Any]:
-    leads = get_store()._select_rows("leads", {"tenant_id": tenant_id, "track_type": "Rx"})
+def get_kol_network(
+    tenant_id: str = Query(DEFAULT_TENANT_ID),
+    org_id: str | None = Query(None),
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    store = get_store()
+    resolved_org, resolved_tenant, strict_org = _resolve_scope(store, x_org_id, tenant_id, org_id)
+    filters = {"org_id": resolved_org, "track_type": "Rx"} if strict_org else {"tenant_id": resolved_tenant, "track_type": "Rx"}
+    leads = store._select_rows("leads", filters)
     return compute_kol_graph(leads)
 
 
@@ -853,12 +1349,18 @@ def copilot_briefing(req: CopilotBriefingRequest) -> dict[str, Any]:
 
 
 @app.post("/api/demo/simulate-surge")
-def simulate_surge(tenant_id: str = Query(DEFAULT_TENANT_ID)) -> dict[str, Any]:
+def simulate_surge(
+    tenant_id: str = Query(DEFAULT_TENANT_ID),
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
     """Inject 5 multi-channel Rx + OTC leads live for product demonstrations."""
     store = get_store()
+    org_id, resolved_tenant, strict_org = _resolve_scope(
+        store, x_org_id, tenant_id, ensure_tenant=True
+    )
     surge_leads = [
         LeadIngestRequest(
-            tenant_id=tenant_id,
+            tenant_id=resolved_tenant,
             full_name=f"Dr. Rajesh Kulkarni {uuid.uuid4().hex[:4]}",
             organization_name="Manipal Hospital Bengaluru",
             organization_type="Hospital",
@@ -941,5 +1443,5 @@ def simulate_surge(tenant_id: str = Query(DEFAULT_TENANT_ID)) -> dict[str, Any]:
             response_time_hours=1.5,
         ),
     ]
-    results = [_ingest_single_lead(store, item) for item in surge_leads]
+    results = [_ingest_single_lead(store, item, org_id=org_id, strict_org_filter=strict_org) for item in surge_leads]
     return {"injected": len(results), "results": results}

@@ -107,6 +107,7 @@ def screen_promotional_draft(
     lead_id: str | None = None,
     rep_id: str | None = None,
     track_type: str = "Rx",
+    org_id: str = "org_default_pharma",
 ) -> dict[str, Any]:
     """
     Deterministically screen promotional text against UCPMP 2024, CDSCO,
@@ -132,6 +133,7 @@ def screen_promotional_draft(
     log_entry = store.log_compliance_check(
         {
             "tenant_id": tenant_id,
+            "org_id": org_id,
             "lead_id": lead_id,
             "rep_id": rep_id,
             "original_draft": draft_text,
@@ -203,6 +205,20 @@ def validate_and_dispatch_sample_or_scheme(
     product = store._get_by_id("product_catalog", product_id)
     if product is None:
         raise ValueError(f"Product {product_id} not found.")
+
+    if product.get("safety_verdict") == "Blocked_Unsafe":
+        raise ComplianceBlockError(
+            f"CDSCO Safety Block: Product '{product['name']}' is marked Blocked_Unsafe and cannot be dispatched.",
+            regulation="CDSCO",
+            violated_rules=["cdsco_blocked_unsafe_product"],
+        )
+
+    if entry_type == "OTC_Trade_Scheme" and product.get("rx_required") and product.get("track_type") == "Rx":
+        raise ComplianceBlockError(
+            f"CDSCO Unprescribed Sale Block: Rx-only medicine '{product['name']}' cannot be dispatched on OTC trade schemes.",
+            regulation="CDSCO",
+            violated_rules=["cdsco_unprescribed_otc_dispatch_block"],
+        )
 
     if entry_type == "Rx_Sample":
         if lead.get("organization_type") in NON_PRESCRIBER_ORG_TYPES:

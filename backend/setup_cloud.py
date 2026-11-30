@@ -217,9 +217,12 @@ def verify_environment(repo_root: Path = REPO_ROOT) -> list[CheckResult]:
     web_vals = parse_env_file(repo_root / "web-app" / ".env.local")
     results: list[CheckResult] = []
 
+    def _val(key: str) -> str:
+        return env_vals[key] if key in env_vals else os.getenv(key, "")
+
     # 1. Supabase PostgreSQL Check
-    supa_url = env_vals.get("SUPABASE_URL") or os.getenv("SUPABASE_URL", "")
-    supa_key = env_vals.get("SUPABASE_SERVICE_ROLE_KEY") or os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
+    supa_url = _val("SUPABASE_URL")
+    supa_key = _val("SUPABASE_SERVICE_ROLE_KEY")
     if not supa_url or not supa_key:
         results.append(
             CheckResult(
@@ -261,7 +264,7 @@ def verify_environment(repo_root: Path = REPO_ROOT) -> list[CheckResult]:
             results.append(CheckResult("Supabase PostgreSQL", "FAIL", f"Connection error: {exc}"))
 
     # 2. Firebase Admin & Firestore Check
-    raw_fb_path = env_vals.get("FIREBASE_CREDENTIALS_PATH") or os.getenv("FIREBASE_CREDENTIALS_PATH", "")
+    raw_fb_path = _val("FIREBASE_CREDENTIALS_PATH")
     fb_candidates = [
         Path(raw_fb_path) if raw_fb_path else None,
         repo_root / raw_fb_path if raw_fb_path else None,
@@ -328,7 +331,7 @@ def verify_environment(repo_root: Path = REPO_ROOT) -> list[CheckResult]:
             results.append(CheckResult("Firebase Admin & Firestore", "FAIL", f"Firestore check failed: {exc}"))
 
     # 3. Groq & Gemini API Checks
-    groq_key = env_vals.get("GROQ_API_KEY") or os.getenv("GROQ_API_KEY", "")
+    groq_key = _val("GROQ_API_KEY")
     if not groq_key:
         results.append(CheckResult("Groq API", "WARN", "GROQ_API_KEY empty — using grounded monograph template fallback."))
     elif not groq_key.startswith("gsk_"):
@@ -348,7 +351,7 @@ def verify_environment(repo_root: Path = REPO_ROOT) -> list[CheckResult]:
         except Exception as exc:
             results.append(CheckResult("Groq API", "FAIL", f"Ping error: {exc}"))
 
-    gemini_key = env_vals.get("GEMINI_API_KEY") or os.getenv("GEMINI_API_KEY", "")
+    gemini_key = _val("GEMINI_API_KEY")
     if not gemini_key:
         results.append(CheckResult("Gemini API", "WARN", "GEMINI_API_KEY empty — using deterministic OCR fallback."))
     elif not gemini_key.startswith("AIza"):

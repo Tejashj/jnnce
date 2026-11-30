@@ -2,18 +2,23 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'providers/app_providers.dart';
+import 'screens/action_drawer_screen.dart';
+import 'screens/auth_screen.dart';
 import 'screens/capture_hub_screen.dart';
 import 'screens/manager/command_center_view.dart';
 import 'screens/manager/compliance_redteam_view.dart';
 import 'screens/manager/kol_stockout_view.dart';
 import 'screens/manager/model_governance_view.dart';
 import 'screens/manager/pipeline_manager_view.dart';
+import 'screens/manager/product_inventory_view.dart';
 import 'screens/manager/workforce_failover_view.dart';
 import 'screens/sync_quotas_screen.dart';
 import 'screens/territory_screen.dart';
+import 'services/firebase_client.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await FirebaseClient.ensureInitialized();
   runApp(const ProviderScope(child: PharmaLeadUnifiedApp()));
 }
 
@@ -52,7 +57,7 @@ class _AdaptiveShellScreenState extends ConsumerState<AdaptiveShellScreen> {
   // Compact mobile tabs: 0=Territory, 1=Capture, 2=Sync&Quotas
   int _compactTabIndex = 0;
 
-  // Expanded desktop/web index: 0..5 Manager Views, 6..8 Field Rep Views
+  // Expanded desktop/web index: 0..6 Manager Views, 7..9 Field Rep Views
   int _expandedNavIndex = 0;
 
   // Allows mobile/tablet users to jump into a Manager view via Drawer
@@ -61,7 +66,9 @@ class _AdaptiveShellScreenState extends ConsumerState<AdaptiveShellScreen> {
   @override
   void initState() {
     super.initState();
-    Future.microtask(() => ref.read(fieldAppProvider.notifier).initialize());
+    Future.microtask(() async {
+      await ref.read(fieldAppProvider.notifier).initialize();
+    });
   }
 
   Future<void> _openApiSettingsDialog() async {
@@ -182,9 +189,14 @@ class _AdaptiveShellScreenState extends ConsumerState<AdaptiveShellScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(fieldAppProvider);
 
+    if (!state.isAuthenticated) {
+      return AuthScreen(onOpenEndpointDialog: _openApiSettingsDialog);
+    }
+
     const managerViews = [
       CommandCenterView(),
       PipelineManagerView(),
+      ProductInventoryView(),
       KolStockoutView(),
       WorkforceFailoverView(),
       ComplianceRedTeamView(),
@@ -218,7 +230,23 @@ class _AdaptiveShellScreenState extends ConsumerState<AdaptiveShellScreen> {
                     'PharmaLead AI',
                     style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
                   ),
-                  const SizedBox(width: 16),
+                  const SizedBox(width: 12),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF14B8A6).withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      state.activeOrgName,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF2DD4BF),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
                   _buildInfraPill(state),
                   const Spacer(),
                   if (state.pendingSyncCount > 0)
@@ -233,6 +261,11 @@ class _AdaptiveShellScreenState extends ConsumerState<AdaptiveShellScreen> {
                     tooltip: 'API Endpoint (${state.apiBaseUrl})',
                     onPressed: _openApiSettingsDialog,
                     icon: const Icon(Icons.tune, color: Color(0xFF94A3B8)),
+                  ),
+                  IconButton(
+                    tooltip: 'Switch Organization / Sign Out',
+                    onPressed: () => ref.read(fieldAppProvider.notifier).logoutOrganization(),
+                    icon: const Icon(Icons.logout, color: Color(0xFF94A3B8)),
                   ),
                 ],
               ),
@@ -255,6 +288,11 @@ class _AdaptiveShellScreenState extends ConsumerState<AdaptiveShellScreen> {
                       icon: Icon(Icons.layers_outlined),
                       selectedIcon: Icon(Icons.layers, color: Color(0xFF14B8A6)),
                       label: Text('Pipeline Manager'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.medication_outlined),
+                      selectedIcon: Icon(Icons.medication, color: Color(0xFF14B8A6)),
+                      label: Text('Safety & Stock'),
                     ),
                     NavigationRailDestination(
                       icon: Icon(Icons.hub_outlined),
@@ -353,15 +391,18 @@ class _AdaptiveShellScreenState extends ConsumerState<AdaptiveShellScreen> {
             backgroundColor: const Color(0xFF0D131E),
             child: ListView(
               children: [
-                const DrawerHeader(
+                DrawerHeader(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
-                      Icon(Icons.health_and_safety, color: Color(0xFF14B8A6), size: 32),
-                      SizedBox(height: 8),
-                      Text('PharmaLead AI', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-                      Text('Field & Manager Views', style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8))),
+                      const Icon(Icons.health_and_safety, color: Color(0xFF14B8A6), size: 32),
+                      const SizedBox(height: 8),
+                      const Text('PharmaLead AI', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                      Text(
+                        '${state.activeOrgName} (${state.activeOrgId})',
+                        style: const TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
+                      ),
                     ],
                   ),
                 ),
@@ -377,6 +418,7 @@ class _AdaptiveShellScreenState extends ConsumerState<AdaptiveShellScreen> {
                 ...[
                   'Command Center',
                   'Pipeline Manager',
+                  'Safety & Stock Ledger',
                   'KOL & Stockout Radar',
                   'Workforce & Failover',
                   'Compliance & Red-Team',
@@ -391,6 +433,15 @@ class _AdaptiveShellScreenState extends ConsumerState<AdaptiveShellScreen> {
                         },
                       ),
                     ),
+                const Divider(),
+                ListTile(
+                  leading: const Icon(Icons.logout, color: Color(0xFFFB7185)),
+                  title: const Text('Switch Organization / Sign Out'),
+                  onTap: () {
+                    Navigator.pop(context);
+                    ref.read(fieldAppProvider.notifier).logoutOrganization();
+                  },
+                ),
               ],
             ),
           ),

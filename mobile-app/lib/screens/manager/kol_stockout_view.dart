@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers/app_providers.dart';
+import '../../widgets/clinical_peer_card.dart';
 
 class KolStockoutView extends ConsumerStatefulWidget {
   const KolStockoutView({super.key});
@@ -216,6 +217,10 @@ class _KolStockoutViewState extends ConsumerState<KolStockoutView> {
             ],
           ),
         ),
+
+        const SizedBox(height: 16),
+
+        const ClinicalPeerCard(),
       ],
     );
   }

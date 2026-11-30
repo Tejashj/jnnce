@@ -8,6 +8,7 @@ import '../models/lead_model.dart';
 import '../providers/app_providers.dart';
 import '../services/offline_db.dart';
 import '../services/ucpmp_guard.dart';
+import '../widgets/clinical_peer_card.dart';
 
 class ActionDrawerScreen extends ConsumerStatefulWidget {
   final LeadItem lead;
@@ -386,6 +387,14 @@ class _ActionDrawerScreenState extends ConsumerState<ActionDrawerScreen> {
                   Text(objectionText, style: const TextStyle(fontSize: 13)),
                 ],
               ),
+            ),
+
+            const SizedBox(height: 14),
+
+            // Senior KOL -> Junior Peculiar-Case Treatment Recommendations
+            ClinicalPeerCard(
+              initialHospital: widget.lead.organizationName,
+              initialSpecialty: widget.lead.specialty,
             ),
 
             const SizedBox(height: 14),
