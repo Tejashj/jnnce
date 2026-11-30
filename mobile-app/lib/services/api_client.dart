@@ -1,6 +1,16 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform, kIsWeb;
 
 import '../models/lead_model.dart';
+
+String resolveDefaultApiBaseUrl() {
+  const configured = String.fromEnvironment('API_BASE_URL', defaultValue: '');
+  if (configured.isNotEmpty) return configured;
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+    return 'http://10.0.2.2:8000';
+  }
+  return 'http://localhost:8000';
+}
 
 class PharmaApiClient {
   final Dio _dio;
@@ -8,13 +18,9 @@ class PharmaApiClient {
   PharmaApiClient({String? baseUrl})
       : _dio = Dio(
           BaseOptions(
-            baseUrl: baseUrl ??
-                const String.fromEnvironment(
-                  'API_BASE_URL',
-                  defaultValue: 'http://10.0.2.2:8000',
-                ),
+            baseUrl: baseUrl ?? resolveDefaultApiBaseUrl(),
             connectTimeout: const Duration(seconds: 6),
-            receiveTimeout: const Duration(seconds: 12),
+            receiveTimeout: const Duration(seconds: 15),
           ),
         );
 
@@ -27,15 +33,77 @@ class PharmaApiClient {
     }
   }
 
+  Future<Map<String, dynamic>> fetchHealth() async {
+    final resp = await _dio.get('/health');
+    return Map<String, dynamic>.from(resp.data as Map);
+  }
+
+  Future<Map<String, dynamic>> fetchTelemetry({String? trackType}) async {
+    final resp = await _dio.get(
+      '/api/dashboard/telemetry',
+      queryParameters:
+          trackType != null && trackType != 'All' ? {'track_type': trackType} : null,
+    );
+    return Map<String, dynamic>.from(resp.data as Map);
+  }
+
   Future<List<LeadItem>> fetchLeads({String? trackType}) async {
     final resp = await _dio.get(
       '/api/leads',
-      queryParameters: trackType != null ? {'track_type': trackType} : null,
+      queryParameters:
+          trackType != null && trackType != 'All' ? {'track_type': trackType} : null,
     );
     final list = (resp.data['leads'] as List?) ?? [];
     return list
         .map((e) => LeadItem.fromJson(Map<String, dynamic>.from(e as Map)))
         .toList();
+  }
+
+  Future<Map<String, dynamic>> fetchLeadDetail(String leadId) async {
+    final resp = await _dio.get('/api/leads/$leadId');
+    return Map<String, dynamic>.from(resp.data as Map);
+  }
+
+  Future<Map<String, dynamic>> updateLeadStage(String leadId, String stage) async {
+    final resp = await _dio.patch('/api/leads/$leadId/stage', data: {'stage': stage});
+    return Map<String, dynamic>.from(resp.data as Map);
+  }
+
+  Future<Map<String, dynamic>> overrideLeadRep(
+    String leadId,
+    String newRepId,
+    String reason,
+  ) async {
+    final resp = await _dio.post(
+      '/api/leads/$leadId/override-rep',
+      data: {'new_rep_id': newRepId, 'change_reason': reason},
+    );
+    return Map<String, dynamic>.from(resp.data as Map);
+  }
+
+  Future<Map<String, dynamic>> rejectLead(String leadId, String reason) async {
+    final resp = await _dio.post(
+      '/api/leads/$leadId/reject',
+      data: {'rejection_reason': reason},
+    );
+    return Map<String, dynamic>.from(resp.data as Map);
+  }
+
+  Future<List<Map<String, dynamic>>> fetchReps() async {
+    final resp = await _dio.get('/api/reps');
+    final list = (resp.data['reps'] as List?) ?? [];
+    return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
+  Future<Map<String, dynamic>> toggleRepAvailability(
+    String repId,
+    bool isAvailable,
+  ) async {
+    final resp = await _dio.post(
+      '/api/reps/$repId/toggle-availability',
+      data: {'is_available': isAvailable},
+    );
+    return Map<String, dynamic>.from(resp.data as Map);
   }
 
   Future<List<ProductItem>> fetchProducts() async {
@@ -46,6 +114,11 @@ class PharmaApiClient {
         .toList();
   }
 
+  Future<Map<String, dynamic>> fetchKolNetwork() async {
+    final resp = await _dio.get('/api/graph/kol-network');
+    return Map<String, dynamic>.from(resp.data as Map);
+  }
+
   Future<List<StockoutAlert>> fetchStockouts() async {
     final resp = await _dio.get('/api/stockouts');
     final list = (resp.data['stockouts'] as List?) ?? [];
@@ -54,8 +127,77 @@ class PharmaApiClient {
         .toList();
   }
 
-  Future<Map<String, dynamic>> fetchLeadDetail(String leadId) async {
-    final resp = await _dio.get('/api/leads/$leadId');
+  Future<Map<String, dynamic>> reportStockout(Map<String, dynamic> payload) async {
+    final resp = await _dio.post('/api/stockouts/report', data: payload);
+    return Map<String, dynamic>.from(resp.data as Map);
+  }
+
+  Future<Map<String, dynamic>> runRedTeamTest(
+    String draftText,
+    String trackType, [
+    String productCode = '',
+  ]) async {
+    final resp = await _dio.post(
+      '/api/compliance/red-team-test',
+      data: {
+        'draft_text': draftText,
+        'track_type': trackType,
+        if (productCode.isNotEmpty) 'product_code': productCode,
+      },
+    );
+    return Map<String, dynamic>.from(resp.data as Map);
+  }
+
+  Future<List<Map<String, dynamic>>> fetchComplianceLogs() async {
+    final resp = await _dio.get('/api/compliance/logs');
+    final list = (resp.data['logs'] as List?) ?? [];
+    return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
+  Future<Map<String, dynamic>> reviewComplianceLog(
+    String logId,
+    String decision,
+  ) async {
+    final resp = await _dio.post(
+      '/api/compliance/$logId/review',
+      data: {'approval_status': decision},
+    );
+    return Map<String, dynamic>.from(resp.data as Map);
+  }
+
+  /// Calls the live FastAPI safety endpoint (`GET /api/safety/events`).
+  Future<Map<String, dynamic>> fetchPharmacovigilance() async {
+    final resp = await _dio.get('/api/safety/events');
+    return Map<String, dynamic>.from(resp.data as Map);
+  }
+
+  Future<Map<String, dynamic>> fetchMlMetrics() async {
+    final resp = await _dio.get('/api/ml/metrics');
+    return Map<String, dynamic>.from(resp.data as Map);
+  }
+
+  Future<Map<String, dynamic>> submitMlFeedback(String leadId, bool isPositive) async {
+    final resp = await _dio.post(
+      '/api/ml/feedback',
+      data: {'lead_id': leadId, 'is_positive': isPositive},
+    );
+    return Map<String, dynamic>.from(resp.data as Map);
+  }
+
+  Future<Map<String, dynamic>> askBiCopilot(String question) async {
+    final resp = await _dio.post('/api/bi/ask', data: {'question': question});
+    return Map<String, dynamic>.from(resp.data as Map);
+  }
+
+  Future<Map<String, dynamic>> simulateSurge() async {
+    final resp = await _dio.post('/api/demo/simulate-surge');
+    return Map<String, dynamic>.from(resp.data as Map);
+  }
+
+  Future<Map<String, dynamic>> ingestBatchLeads(
+    List<Map<String, dynamic>> leads,
+  ) async {
+    final resp = await _dio.post('/api/leads/ingest-batch', data: {'leads': leads});
     return Map<String, dynamic>.from(resp.data as Map);
   }
 
@@ -65,6 +207,19 @@ class PharmaApiClient {
   }) async {
     final formData = FormData.fromMap({
       'file': await MultipartFile.fromFile(filePath),
+      if (textHint != null && textHint.isNotEmpty) 'text_hint': textHint,
+    });
+    final resp = await _dio.post('/api/leads/ingest-ocr', data: formData);
+    return Map<String, dynamic>.from(resp.data as Map);
+  }
+
+  Future<Map<String, dynamic>> ingestOcrBytes({
+    required List<int> bytes,
+    required String filename,
+    String? textHint,
+  }) async {
+    final formData = FormData.fromMap({
+      'file': MultipartFile.fromBytes(bytes, filename: filename),
       if (textHint != null && textHint.isNotEmpty) 'text_hint': textHint,
     });
     final resp = await _dio.post('/api/leads/ingest-ocr', data: formData);

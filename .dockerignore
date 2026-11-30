@@ -13,8 +13,4 @@ build/
 .env.*
 !.env.example
 serviceAccountKey.json
-desktop-app/
-mobile-app/
-web-app/node_modules/
-web-app/.next/
 .git/

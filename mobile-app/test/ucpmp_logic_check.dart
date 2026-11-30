@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import '../lib/models/lead_model.dart';
+import '../lib/services/csv_dropzone_parser.dart';
 import '../lib/services/ucpmp_guard.dart';
 
 void main() {
@@ -120,6 +123,19 @@ void main() {
 
   final distKm = haversineKm(12.9716, 77.5946, 12.9742, 77.6010);
   assert(distKm < 2.0, 'Expected nearby Bengaluru pharmacy within 2km');
+
+  // Verify bundled sample_dropzone CSV files parse cleanly
+  final cardioCsv = File('assets/sample_dropzone/bengaluru_cardiology_conference.csv').readAsStringSync();
+  final cardioParsed = parseAndValidateCsv(cardioCsv, 'bengaluru_cardiology_conference.csv');
+  assert(cardioParsed.cleanRows.length == 10 && cardioParsed.malformedRows.isEmpty);
+
+  final stockoutCsv = File('assets/sample_dropzone/indiranagar_pharmacy_stockouts.csv').readAsStringSync();
+  final stockoutParsed = parseAndValidateCsv(stockoutCsv, 'indiranagar_pharmacy_stockouts.csv');
+  assert(stockoutParsed.cleanRows.length == 8 && stockoutParsed.malformedRows.isEmpty);
+
+  final erpCsv = File('assets/sample_dropzone/secondary_sales_erp_export.csv').readAsStringSync();
+  final erpParsed = parseAndValidateCsv(erpCsv, 'secondary_sales_erp_export.csv');
+  assert(erpParsed.cleanRows.length == 4 && erpParsed.malformedRows.length == 1);
 
   print('ALL_MOBILE_DART_CHECKS_PASSED');
 }

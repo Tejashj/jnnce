@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -29,10 +31,17 @@ class _CaptureHubScreenState extends ConsumerState<CaptureHubScreen> {
   Map<String, dynamic>? _ocrExtracted;
   String? _feedbackMessage;
 
+  bool get _isMobileDevice =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+
   @override
   void dispose() {
     _recordTimer?.cancel();
-    _recorder.dispose();
+    if (_isMobileDevice) {
+      _recorder.dispose();
+    }
     _transcriptController.dispose();
     _ocrHintController.dispose();
     super.dispose();
@@ -40,10 +49,16 @@ class _CaptureHubScreenState extends ConsumerState<CaptureHubScreen> {
 
   Future<void> _captureOcr(ImageSource source, String label) async {
     try {
+      if (!_isMobileDevice && source == ImageSource.camera) {
+        await _pickOcrFileBytes(label);
+        return;
+      }
       final XFile? image = await _picker.pickImage(source: source, imageQuality: 85);
       if (image == null) return;
+      final bytes = await image.readAsBytes();
       final res = await ref.read(fieldAppProvider.notifier).submitOrQueueOcrScan(
-            filePath: image.path,
+            bytes: bytes,
+            filename: image.name,
             textHint: _ocrHintController.text.isNotEmpty
                 ? _ocrHintController.text
                 : label,
@@ -55,14 +70,54 @@ class _CaptureHubScreenState extends ConsumerState<CaptureHubScreen> {
             : 'OCR Scan Ingested & Routed!';
       });
     } catch (e) {
-      setState(() => _feedbackMessage = 'Camera/OCR capture unavailable: $e');
+      setState(() => _feedbackMessage = 'Camera/OCR capture notice: $e');
+    }
+  }
+
+  Future<void> _pickOcrFileBytes(String label) async {
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.image,
+        withData: true,
+      );
+      if (result == null || result.files.isEmpty) return;
+      final file = result.files.first;
+      if (file.bytes == null) return;
+      final res = await ref.read(fieldAppProvider.notifier).submitOrQueueOcrScan(
+            bytes: file.bytes,
+            filename: file.name,
+            textHint: _ocrHintController.text.isNotEmpty
+                ? _ocrHintController.text
+                : label,
+          );
+      setState(() {
+        _ocrExtracted = res['ocr_extracted'] as Map<String, dynamic>? ?? res;
+        _feedbackMessage = res['queued'] == true
+            ? res['message']?.toString()
+            : 'OCR Image Uploaded & Routed!';
+      });
+    } catch (e) {
+      setState(() => _feedbackMessage = 'File picker OCR notice: $e');
     }
   }
 
   Future<void> _toggleVoiceRecording() async {
+    if (kIsWeb ||
+        (defaultTargetPlatform != TargetPlatform.android &&
+            defaultTargetPlatform != TargetPlatform.iOS &&
+            defaultTargetPlatform != TargetPlatform.macOS &&
+            defaultTargetPlatform != TargetPlatform.windows)) {
+      setState(() {
+        _feedbackMessage = 'Microphone unavailable here; select a Quick Demo Voice Preset below.';
+      });
+      return;
+    }
+
     if (_isRecording) {
       _recordTimer?.cancel();
-      await _recorder.stop();
+      try {
+        await _recorder.stop();
+      } catch (_) {}
       setState(() => _isRecording = false);
       return;
     }
@@ -70,12 +125,19 @@ class _CaptureHubScreenState extends ConsumerState<CaptureHubScreen> {
     try {
       final hasPermission = await _recorder.hasPermission();
       if (!hasPermission) {
-        setState(() => _feedbackMessage = 'Microphone permission denied.');
+        setState(() => _feedbackMessage = 'Microphone permission denied — use a preset below.');
         return;
       }
-      final dir = await getTemporaryDirectory();
-      final outPath = '${dir.path}/debrief_${DateTime.now().millisecondsSinceEpoch}.m4a';
-      await _recorder.start(const RecordConfig(), path: outPath);
+      if (!kIsWeb) {
+        final dir = await getTemporaryDirectory();
+        final outPath = '${dir.path}/debrief_${DateTime.now().millisecondsSinceEpoch}.m4a';
+        await _recorder.start(const RecordConfig(), path: outPath);
+      } else {
+        setState(() {
+          _feedbackMessage = 'Web mic recording guarded; use a Quick Demo Preset or type transcript.';
+        });
+        return;
+      }
 
       setState(() {
         _isRecording = true;
@@ -85,7 +147,9 @@ class _CaptureHubScreenState extends ConsumerState<CaptureHubScreen> {
       _recordTimer = Timer.periodic(const Duration(seconds: 1), (timer) async {
         if (_recordSeconds <= 1) {
           timer.cancel();
-          await _recorder.stop();
+          try {
+            await _recorder.stop();
+          } catch (_) {}
           if (mounted) {
             setState(() {
               _isRecording = false;
@@ -100,7 +164,7 @@ class _CaptureHubScreenState extends ConsumerState<CaptureHubScreen> {
         }
       });
     } catch (e) {
-      setState(() => _feedbackMessage = 'Voice recorder notice: $e');
+      setState(() => _feedbackMessage = 'Voice recorder unavailable on this host; use a preset below.');
     }
   }
 
@@ -112,7 +176,7 @@ class _CaptureHubScreenState extends ConsumerState<CaptureHubScreen> {
       return;
     }
     if (_transcriptController.text.trim().isEmpty) {
-      setState(() => _feedbackMessage = 'Please record or enter visit debrief notes.');
+      setState(() => _feedbackMessage = 'Please record, pick a preset, or enter debrief notes.');
       return;
     }
     final msg = await ref.read(fieldAppProvider.notifier).submitOrQueueVoiceDebrief(
@@ -147,7 +211,7 @@ class _CaptureHubScreenState extends ConsumerState<CaptureHubScreen> {
             ),
           ),
 
-        // 1. Multi-Format Camera OCR Scanner
+        // 1. Multi-Format Camera / File OCR Scanner
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
@@ -163,7 +227,7 @@ class _CaptureHubScreenState extends ConsumerState<CaptureHubScreen> {
                   Icon(Icons.document_scanner_outlined, color: Color(0xFF14B8A6)),
                   SizedBox(width: 8),
                   Text(
-                    'ZERO-TYPING CAMERA OCR SCANNER',
+                    'ZERO-TYPING CAMERA & INVOICE OCR SCANNER',
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w800,
@@ -189,10 +253,10 @@ class _CaptureHubScreenState extends ConsumerState<CaptureHubScreen> {
                   FilledButton.icon(
                     onPressed: () => _captureOcr(ImageSource.camera, 'Doctor Visiting Card'),
                     icon: const Icon(Icons.camera_alt_outlined),
-                    label: const Text('Scan Visiting Card'),
+                    label: Text(_isMobileDevice ? 'Scan Visiting Card' : 'Pick Card Image'),
                   ),
                   OutlinedButton.icon(
-                    onPressed: () => _captureOcr(ImageSource.gallery, 'Distributor Invoice'),
+                    onPressed: () => _pickOcrFileBytes('Distributor Invoice'),
                     icon: const Icon(Icons.receipt_long_outlined),
                     label: const Text('Upload Invoice / Shelf'),
                   ),

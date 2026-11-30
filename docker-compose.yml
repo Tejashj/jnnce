@@ -58,23 +58,6 @@ services:
     networks:
       - pharmalead-net
 
-  web-app:
-    build:
-      context: ./web-app
-      dockerfile: Dockerfile
-      args:
-        NEXT_PUBLIC_API_URL: http://localhost:8000
-    container_name: pharmalead-web
-    ports:
-      - "3000:3000"
-    environment:
-      - NEXT_PUBLIC_API_URL=http://localhost:8000
-    depends_on:
-      backend:
-        condition: service_healthy
-    networks:
-      - pharmalead-net
-
   discovery-agent:
     build:
       context: ./discovery-agent

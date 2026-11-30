@@ -2,7 +2,10 @@
 .env
 .env.*
 !.env.example
+backend/.env
+web-app/.env.local
 serviceAccountKey.json
+backend/serviceAccountKey.json
 *serviceAccount*.json
 
 # ML Models & Artifacts

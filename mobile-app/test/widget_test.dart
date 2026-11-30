@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pharmalead_mobile/models/lead_model.dart';
+import 'package:pharmalead_mobile/services/csv_dropzone_parser.dart';
 import 'package:pharmalead_mobile/services/ucpmp_guard.dart';
 
 void main() {
@@ -112,5 +113,12 @@ void main() {
     expect(calc.bonusBoxes, 3);
     expect(calc.totalBoxes, 28);
     expect(calc.effectiveMarginPct, greaterThan(20.0));
+  });
+
+  test('CSV dropzone parser separates clean and malformed rows', () {
+    const csv = 'doctor_name,track,phone\nDr. Rao,Rx,9845011223\n,INVALID,123\n';
+    final parsed = parseAndValidateCsv(csv, 'demo.csv');
+    expect(parsed.cleanRows.length, 1);
+    expect(parsed.malformedRows.length, 1);
   });
 }

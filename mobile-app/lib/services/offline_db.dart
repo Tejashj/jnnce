@@ -1,9 +1,11 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
 import '../models/lead_model.dart';
+import 'sqflite_init_stub.dart' if (dart.library.io) 'sqflite_init_io.dart';
 
 class OfflineDb {
   OfflineDb._();
@@ -11,8 +13,15 @@ class OfflineDb {
 
   Database? _db;
 
+  // In-memory store used seamlessly on Flutter Web (kIsWeb)
+  final Map<String, LeadItem> _webLeadCache = {};
+  final List<PendingSyncAction> _webSyncQueue = [];
+  int _webQueueSeq = 1;
+  final Map<String, int> _webSampleQuota = {};
+
   Future<Database> get database async {
     if (_db != null) return _db!;
+    initDesktopSqliteIfNeeded();
     final dbPath = await getDatabasesPath();
     final fullPath = p.join(dbPath, 'pharmalead_offline.db');
     _db = await openDatabase(
@@ -49,6 +58,13 @@ class OfflineDb {
   }
 
   Future<void> cacheLeads(List<LeadItem> leads) async {
+    if (kIsWeb) {
+      for (final lead in leads) {
+        _webLeadCache[lead.id] = lead;
+      }
+      return;
+    }
+
     final db = await database;
     final batch = db.batch();
     final now = DateTime.now().toUtc().toIso8601String();
@@ -68,6 +84,12 @@ class OfflineDb {
   }
 
   Future<List<LeadItem>> getCachedLeads({String? trackType}) async {
+    if (kIsWeb) {
+      final all = _webLeadCache.values.toList();
+      if (trackType == null) return all;
+      return all.where((l) => l.trackType == trackType).toList();
+    }
+
     final db = await database;
     final rows = trackType == null
         ? await db.query('cached_leads')
@@ -82,6 +104,19 @@ class OfflineDb {
   }
 
   Future<int> enqueueAction(String actionType, Map<String, dynamic> payload) async {
+    if (kIsWeb) {
+      final id = _webQueueSeq++;
+      _webSyncQueue.add(
+        PendingSyncAction(
+          localId: id,
+          actionType: actionType,
+          payload: Map<String, dynamic>.from(payload),
+          createdAt: DateTime.now().toUtc().toIso8601String(),
+        ),
+      );
+      return id;
+    }
+
     final db = await database;
     return db.insert('sync_queue', {
       'action_type': actionType,
@@ -91,6 +126,10 @@ class OfflineDb {
   }
 
   Future<List<PendingSyncAction>> getPendingActions() async {
+    if (kIsWeb) {
+      return List<PendingSyncAction>.from(_webSyncQueue);
+    }
+
     final db = await database;
     final rows = await db.query('sync_queue', orderBy: 'local_id ASC');
     return rows
@@ -106,11 +145,20 @@ class OfflineDb {
   }
 
   Future<void> removePendingAction(int localId) async {
+    if (kIsWeb) {
+      _webSyncQueue.removeWhere((item) => item.localId == localId);
+      return;
+    }
+
     final db = await database;
     await db.delete('sync_queue', where: 'local_id = ?', whereArgs: [localId]);
   }
 
   Future<int> getCachedSamplesUsed(String leadId, String productId) async {
+    if (kIsWeb) {
+      return _webSampleQuota['$leadId|$productId'] ?? 0;
+    }
+
     final db = await database;
     final rows = await db.query(
       'sample_quota_cache',
@@ -126,6 +174,12 @@ class OfflineDb {
     String productId,
     int packs,
   ) async {
+    if (kIsWeb) {
+      final key = '$leadId|$productId';
+      _webSampleQuota[key] = (_webSampleQuota[key] ?? 0) + packs;
+      return;
+    }
+
     final db = await database;
     final current = await getCachedSamplesUsed(leadId, productId);
     await db.insert(

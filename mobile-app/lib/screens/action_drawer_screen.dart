@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_tts/flutter_tts.dart';
@@ -42,7 +43,11 @@ class _ActionDrawerScreenState extends ConsumerState<ActionDrawerScreen> {
 
   @override
   void dispose() {
-    _tts.stop();
+    if (!kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS)) {
+      _tts.stop();
+    }
     super.dispose();
   }
 
@@ -117,10 +122,21 @@ class _ActionDrawerScreenState extends ConsumerState<ActionDrawerScreen> {
         'Briefing for ${widget.lead.fullName} on ${product.name}. '
             'Approved indication: ${product.approvedIndications}. '
             'Safety precaution: ${product.contraindications}.';
-    await _tts.setLanguage('en-IN');
-    await _tts.setSpeechRate(0.52);
-    await _tts.speak(script);
-    setState(() => _statusNote = 'Playing 15s OPD Audio Brief via TTS...');
+    if (kIsWeb ||
+        (defaultTargetPlatform != TargetPlatform.android &&
+            defaultTargetPlatform != TargetPlatform.iOS &&
+            defaultTargetPlatform != TargetPlatform.windows)) {
+      setState(() => _statusNote = '15s OPD Script Ready: $script');
+      return;
+    }
+    try {
+      await _tts.setLanguage('en-IN');
+      await _tts.setSpeechRate(0.52);
+      await _tts.speak(script);
+      setState(() => _statusNote = 'Playing 15s OPD Audio Brief via TTS...');
+    } catch (_) {
+      setState(() => _statusNote = '15s OPD Script: $script');
+    }
   }
 
   Future<void> _handleDispatchSample(ProductItem product) async {

@@ -33,6 +33,10 @@ class LeadItem {
   final String? slaDeadlineAt;
   final bool slaBreached;
   final String stage;
+  final String stallRisk;
+  final double estimatedValueInr;
+  final String? assignedRepId;
+  final String? assignedRepName;
   final String? productInterest;
   final int ytdSamplesUsed;
 
@@ -55,6 +59,10 @@ class LeadItem {
     this.slaDeadlineAt,
     this.slaBreached = false,
     this.stage = 'Discovery_Meeting',
+    this.stallRisk = 'Low',
+    this.estimatedValueInr = 0.0,
+    this.assignedRepId,
+    this.assignedRepName,
     this.productInterest,
     this.ytdSamplesUsed = 0,
   });
@@ -86,6 +94,10 @@ class LeadItem {
       slaDeadlineAt: json['sla_deadline_at']?.toString(),
       slaBreached: json['sla_breached'] == true || json['sla_breached'] == 1,
       stage: json['stage']?.toString() ?? 'Discovery_Meeting',
+      stallRisk: json['stall_risk']?.toString() ?? 'Low',
+      estimatedValueInr: (json['estimated_value_inr'] as num?)?.toDouble() ?? 0.0,
+      assignedRepId: json['assigned_rep_id']?.toString(),
+      assignedRepName: json['assigned_rep_name']?.toString(),
       productInterest: json['product_interest']?.toString(),
       ytdSamplesUsed: (json['ytd_samples_used'] as num?)?.toInt() ?? 0,
     );
@@ -110,6 +122,10 @@ class LeadItem {
         'sla_deadline_at': slaDeadlineAt,
         'sla_breached': slaBreached,
         'stage': stage,
+        'stall_risk': stallRisk,
+        'estimated_value_inr': estimatedValueInr,
+        'assigned_rep_id': assignedRepId,
+        'assigned_rep_name': assignedRepName,
         'product_interest': productInterest,
         'ytd_samples_used': ytdSamplesUsed,
       };
