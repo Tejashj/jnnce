@@ -336,3 +336,88 @@ def scan_text_for_pv_and_msl(
         "msl_inquiry_detected": medical_inquiry is not None,
         "medical_inquiry": medical_inquiry,
     }
+
+
+def validate_and_record_doctor_sample_request(
+    store: DualStore,
+    tenant_id: str,
+    org_id: str,
+    doctor_id: str,
+    product_id: str,
+    quantity_packs: int,
+    patient_course_equiv: int = 1,
+    clinical_indication: str | None = None,
+) -> dict[str, Any]:
+    """
+    Enforce UCPMP 2024 & CDSCO safety rules on direct Doctor Desktop sample requests:
+    - Reject `Blocked_Unsafe` products.
+    - Reject controlled sedatives / Schedule-X hypnotics.
+    - Enforce max 3 patient dosage courses per request.
+    - Enforce annual 12-pack cap per doctor per product in current UTC year.
+    """
+    product = store._get_by_id("product_catalog", product_id)
+    if product is None:
+        raise ValueError(f"Product {product_id} not found.")
+
+    if product.get("safety_verdict") == "Blocked_Unsafe":
+        raise ComplianceBlockError(
+            f"CDSCO Safety Block: '{product['name']}' is Blocked_Unsafe and cannot be sampled.",
+            regulation="CDSCO",
+            violated_rules=["cdsco_blocked_unsafe_product"],
+        )
+
+    if product.get("is_controlled_sedative"):
+        raise ComplianceBlockError(
+            f"UCPMP 2024 Violation: Controlled sedative/hypnotic '{product['name']}' cannot be requested as a free sample.",
+            regulation="UCPMP_2024",
+            violated_rules=["ucpmp_controlled_sedative_block"],
+        )
+
+    if patient_course_equiv > 3:
+        raise ComplianceBlockError(
+            f"UCPMP 2024 Violation: Requested {patient_course_equiv} patient courses exceeds the 3-course cap.",
+            regulation="UCPMP_2024",
+            violated_rules=["ucpmp_patient_course_cap"],
+        )
+
+    existing_reqs = store._select_rows(
+        "doctor_sample_requests",
+        {"org_id": org_id, "doctor_id": doctor_id, "product_id": product_id},
+    )
+    current_year = datetime.now(timezone.utc).year
+    ytd_packs = sum(
+        int(r.get("quantity_packs", 0))
+        for r in existing_reqs
+        if str(r.get("created_at", "")).startswith(str(current_year))
+    )
+    annual_cap = min(int(product.get("ucpcp_annual_sample_cap") or 12), 12)
+    if annual_cap <= 0:
+        annual_cap = 12
+
+    if ytd_packs + quantity_packs > annual_cap:
+        raise ComplianceBlockError(
+            f"UCPMP 2024 Violation: Annual 12-pack sample cap exceeded ({ytd_packs} used YTD + {quantity_packs} requested > {annual_cap} cap).",
+            regulation="UCPMP_2024",
+            violated_rules=["ucpmp_12_pack_annual_cap"],
+        )
+
+    saved = store.record_doctor_sample_request(
+        {
+            "tenant_id": tenant_id,
+            "org_id": org_id,
+            "doctor_id": doctor_id,
+            "product_id": product_id,
+            "sku_code": product["sku_code"],
+            "product_name": product["name"],
+            "quantity_packs": quantity_packs,
+            "patient_course_equiv": patient_course_equiv,
+            "clinical_indication": clinical_indication,
+            "status": "Approved_Quota",
+        }
+    )
+    return {
+        "request": saved,
+        "ytd_packs_used": ytd_packs + quantity_packs,
+        "annual_cap": annual_cap,
+        "remaining_packs": max(0, annual_cap - (ytd_packs + quantity_packs)),
+    }

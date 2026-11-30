@@ -331,12 +331,44 @@ CREATE TABLE IF NOT EXISTS clinical_case_prescriptions (
     outcome_notes TEXT,
     created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS doctors (
+    doctor_id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    org_id TEXT NOT NULL DEFAULT 'org_default_pharma',
+    firebase_uid TEXT NOT NULL UNIQUE,
+    email TEXT NOT NULL UNIQUE,
+    doctor_name TEXT NOT NULL,
+    kmc_reg_no TEXT NOT NULL,
+    specialty TEXT NOT NULL,
+    seniority TEXT NOT NULL CHECK (seniority IN ('Senior_KOL', 'Consultant', 'Junior_Resident')),
+    hospital_name TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS doctor_sample_requests (
+    request_id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    org_id TEXT NOT NULL DEFAULT 'org_default_pharma',
+    doctor_id TEXT NOT NULL REFERENCES doctors(doctor_id) ON DELETE CASCADE,
+    product_id TEXT NOT NULL REFERENCES product_catalog(id) ON DELETE RESTRICT,
+    sku_code TEXT NOT NULL,
+    product_name TEXT NOT NULL,
+    quantity_packs INTEGER NOT NULL CHECK (quantity_packs > 0),
+    patient_course_equiv INTEGER NOT NULL DEFAULT 1,
+    clinical_indication TEXT,
+    status TEXT NOT NULL DEFAULT 'Approved_Quota',
+    created_at TEXT NOT NULL
+);
 """
 
 _TABLE_PK: dict[str, str] = {
     "organizations": "org_id",
     "medicine_batches": "batch_id",
     "clinical_case_prescriptions": "case_id",
+    "doctors": "doctor_id",
+    "doctor_sample_requests": "request_id",
 }
 
 _JSON_ARRAY_FIELDS = {"specialty_tags", "violated_rules", "peculiar_flags"}
@@ -377,6 +409,7 @@ class DualStore:
     FIRESTORE_REP_ASSIGNMENTS = "rep_assignments"
     FIRESTORE_ORGANIZATIONS = "organizations"
     FIRESTORE_SALES_REPS = "sales_reps"
+    FIRESTORE_DOCTORS = "doctors"
 
     def __init__(
         self,
@@ -425,6 +458,7 @@ class DualStore:
             self.FIRESTORE_REP_ASSIGNMENTS: {},
             self.FIRESTORE_ORGANIZATIONS: {},
             self.FIRESTORE_SALES_REPS: {},
+            self.FIRESTORE_DOCTORS: {},
         }
         self._local_fcm_outbox: list[dict[str, Any]] = []
 
@@ -1192,3 +1226,41 @@ class DualStore:
         payload = {**metrics_data}
         payload.setdefault("trained_at", _utc_now_iso())
         return self._insert_row("model_metrics", payload)
+
+    def upsert_doctor(self, doctor_data: dict[str, Any]) -> dict[str, Any]:
+        """Persist a Google-authenticated Doctor profile and mirror to Firestore `doctors/{doctor_id}`."""
+        now = _utc_now_iso()
+        payload = {**doctor_data}
+        payload.setdefault("doctor_id", _new_uuid())
+        payload.setdefault("org_id", "org_default_pharma")
+        payload.setdefault("created_at", now)
+        payload["updated_at"] = now
+        saved = self._upsert_row("doctors", payload)
+        self._mirror_to_firestore(
+            self.FIRESTORE_DOCTORS,
+            saved["doctor_id"],
+            {
+                "doctor_id": saved["doctor_id"],
+                "tenant_id": saved["tenant_id"],
+                "org_id": saved["org_id"],
+                "firebase_uid": saved["firebase_uid"],
+                "email": saved["email"],
+                "doctor_name": saved["doctor_name"],
+                "kmc_reg_no": saved["kmc_reg_no"],
+                "specialty": saved["specialty"],
+                "seniority": saved["seniority"],
+                "hospital_name": saved["hospital_name"],
+                "created_at": saved.get("created_at", now),
+            },
+        )
+        return saved
+
+    def get_doctor(self, doctor_id: str) -> dict[str, Any] | None:
+        return self._get_by_id("doctors", doctor_id)
+
+    def record_doctor_sample_request(self, request_data: dict[str, Any]) -> dict[str, Any]:
+        now = _utc_now_iso()
+        payload = {**request_data}
+        payload.setdefault("request_id", _new_uuid())
+        payload.setdefault("created_at", now)
+        return self._insert_row("doctor_sample_requests", payload)

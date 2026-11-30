@@ -1,4 +1,5 @@
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
@@ -55,10 +56,17 @@ class FieldAppState {
   final String activeOrgName;
   final String? orgCode;
   final String? adminEmail;
+  final String? pendingGoogleIdToken;
+  final String? pendingGoogleEmail;
+  final String? pendingGoogleUid;
+  final String? pendingGoogleName;
   final Map<String, dynamic> inventoryStatus;
   final List<Map<String, dynamic>> clinicalCases;
   final Map<String, dynamic>? latestSafetyRegistration;
   final Map<String, dynamic>? peerRecommendationResult;
+  final bool isDoctorMode;
+  final Map<String, dynamic>? doctorProfile;
+  final Map<String, dynamic> doctorQuotas;
 
   const FieldAppState({
     this.activeRole = RepRoleProfile.mrRx,
@@ -88,11 +96,31 @@ class FieldAppState {
     this.activeOrgName = '',
     this.orgCode,
     this.adminEmail,
+    this.pendingGoogleIdToken,
+    this.pendingGoogleEmail,
+    this.pendingGoogleUid,
+    this.pendingGoogleName,
     this.inventoryStatus = const {'summary': {}, 'batches': []},
     this.clinicalCases = const [],
     this.latestSafetyRegistration,
     this.peerRecommendationResult,
+    this.isDoctorMode = false,
+    this.doctorProfile,
+    this.doctorQuotas = const {'quotas': [], 'requests': []},
   });
+
+  String get doctorId => doctorProfile?['doctor_id']?.toString() ?? '';
+  String get doctorName => doctorProfile?['doctor_name']?.toString() ?? '';
+  String get doctorSeniority => doctorProfile?['seniority']?.toString() ?? '';
+  String get doctorHospital => doctorProfile?['hospital_name']?.toString() ?? '';
+  String get doctorSpecialty => doctorProfile?['specialty']?.toString() ?? '';
+  String get doctorKmcRegNo => doctorProfile?['kmc_reg_no']?.toString() ?? '';
+
+  bool get isDesktopDoctorPlatform =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+  bool get isWebManagerPlatform => kIsWeb;
+  bool get isMobileRepPlatform =>
+      !kIsWeb && defaultTargetPlatform != TargetPlatform.windows;
 
   String? get activeRepId {
     if (reps.isEmpty) return null;
@@ -161,10 +189,19 @@ class FieldAppState {
     String? activeOrgName,
     String? orgCode,
     String? adminEmail,
+    String? pendingGoogleIdToken,
+    String? pendingGoogleEmail,
+    String? pendingGoogleUid,
+    String? pendingGoogleName,
+    bool clearPendingGoogle = false,
     Map<String, dynamic>? inventoryStatus,
     List<Map<String, dynamic>>? clinicalCases,
     Map<String, dynamic>? latestSafetyRegistration,
     Map<String, dynamic>? peerRecommendationResult,
+    bool? isDoctorMode,
+    Map<String, dynamic>? doctorProfile,
+    bool clearDoctorProfile = false,
+    Map<String, dynamic>? doctorQuotas,
   }) {
     return FieldAppState(
       activeRole: activeRole ?? this.activeRole,
@@ -194,10 +231,23 @@ class FieldAppState {
       activeOrgName: activeOrgName ?? this.activeOrgName,
       orgCode: orgCode ?? this.orgCode,
       adminEmail: adminEmail ?? this.adminEmail,
+      pendingGoogleIdToken: clearPendingGoogle
+          ? null
+          : (pendingGoogleIdToken ?? this.pendingGoogleIdToken),
+      pendingGoogleEmail: clearPendingGoogle
+          ? null
+          : (pendingGoogleEmail ?? this.pendingGoogleEmail),
+      pendingGoogleUid:
+          clearPendingGoogle ? null : (pendingGoogleUid ?? this.pendingGoogleUid),
+      pendingGoogleName:
+          clearPendingGoogle ? null : (pendingGoogleName ?? this.pendingGoogleName),
       inventoryStatus: inventoryStatus ?? this.inventoryStatus,
       clinicalCases: clinicalCases ?? this.clinicalCases,
       latestSafetyRegistration: latestSafetyRegistration ?? this.latestSafetyRegistration,
       peerRecommendationResult: peerRecommendationResult ?? this.peerRecommendationResult,
+      isDoctorMode: isDoctorMode ?? this.isDoctorMode,
+      doctorProfile: clearDoctorProfile ? null : (doctorProfile ?? this.doctorProfile),
+      doctorQuotas: doctorQuotas ?? this.doctorQuotas,
     );
   }
 }
@@ -341,6 +391,13 @@ class FieldAppNotifier extends StateNotifier<FieldAppState> {
         _api.fetchInventoryStatus(),
         _api.fetchClinicalCases(),
       ]);
+      Map<String, dynamic> quotas = state.doctorQuotas;
+      if (state.isDoctorMode && state.doctorId.isNotEmpty) {
+        quotas = await _api.fetchDoctorSampleQuotas(
+          doctorId: state.doctorId,
+          orgId: state.activeOrgId,
+        );
+      }
       state = state.copyWith(
         telemetry: results[0] as Map<String, dynamic>,
         reps: results[1] as List<Map<String, dynamic>>,
@@ -350,41 +407,122 @@ class FieldAppNotifier extends StateNotifier<FieldAppState> {
         mlMetrics: results[5] as Map<String, dynamic>,
         inventoryStatus: results[6] as Map<String, dynamic>,
         clinicalCases: results[7] as List<Map<String, dynamic>>,
+        doctorQuotas: quotas,
       );
     } catch (_) {
       // Offline / backend not running
     }
   }
 
-  Future<String?> signupOrganization({
+  Future<String?> continueWithGoogle({bool? asDoctor}) async {
+    final useDoctorFlow = asDoctor ?? state.isDesktopDoctorPlatform;
+    try {
+      final googleUser = await FirebaseClient.signInWithGoogle();
+      if (googleUser == null) {
+        return 'Google Sign-In was cancelled.';
+      }
+      _lastGoogleResult = googleUser;
+      if (useDoctorFlow) {
+        final resp = await _api.doctorLogin(firebaseIdToken: googleUser.idToken);
+        final resolvedOrgId = resp['org_id']?.toString() ?? '';
+        _api.setOrgId(resolvedOrgId);
+        final doctor = Map<String, dynamic>.from((resp['doctor'] as Map?) ?? {});
+        state = state.copyWith(
+          isAuthenticated: true,
+          isDoctorMode: true,
+          doctorProfile: doctor,
+          clearPendingGoogle: true,
+          activeOrgId: resolvedOrgId,
+          activeOrgName: resp['org_name']?.toString() ?? '',
+          orgCode: resp['org_code']?.toString(),
+          adminEmail: resp['email']?.toString() ?? googleUser.email,
+          statusBanner:
+              'Signed in as ${doctor['doctor_name'] ?? googleUser.email} (${doctor['seniority'] ?? 'Clinician'}).',
+        );
+        await refreshData();
+        return null;
+      }
+
+      final resp = await _api.orgLogin(firebaseIdToken: googleUser.idToken);
+      final resolvedOrgId = resp['org_id']?.toString() ?? '';
+      _api.setOrgId(resolvedOrgId);
+      state = state.copyWith(
+        isAuthenticated: true,
+        isDoctorMode: false,
+        clearDoctorProfile: true,
+        clearPendingGoogle: true,
+        activeOrgId: resolvedOrgId,
+        activeOrgName: resp['org_name']?.toString() ?? '',
+        orgCode: resp['org_code']?.toString(),
+        adminEmail: resp['admin_email']?.toString() ?? googleUser.email,
+        statusBanner: 'Signed into ${resp['org_name']} (${resp['org_id']}).',
+      );
+      await refreshData();
+      return null;
+    } on DioException catch (e) {
+      final resData = e.response?.data;
+      final detail = resData is Map ? resData['detail']?.toString() : null;
+      if (e.response?.statusCode == 404 &&
+          (detail == 'ORG_NOT_REGISTERED' || detail == 'DOCTOR_NOT_REGISTERED')) {
+        final googleUser = await _tryRecoverDesktopOrLastGoogleUser(
+          resData!['email']?.toString() ?? '',
+          resData['firebase_uid']?.toString() ?? '',
+        );
+        state = state.copyWith(
+          isAuthenticated: false,
+          isDoctorMode: detail == 'DOCTOR_NOT_REGISTERED',
+          pendingGoogleIdToken: googleUser.idToken,
+          pendingGoogleEmail: googleUser.email,
+          pendingGoogleUid: googleUser.uid,
+          pendingGoogleName: googleUser.displayName,
+        );
+        return null;
+      }
+      if (detail != null) {
+        return detail;
+      }
+      return e.message ?? e.toString();
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  Future<GoogleSignInResult> _tryRecoverDesktopOrLastGoogleUser(
+    String email,
+    String uid,
+  ) async {
+    // Preserve token via helper getter if needed; fallback handled below
+    return _lastGoogleResult ??
+        GoogleSignInResult(idToken: '', email: email, uid: uid);
+  }
+
+  GoogleSignInResult? _lastGoogleResult;
+
+  Future<String?> completeGoogleOrgSignup({
     required String name,
     required String licenseNo,
-    required String adminEmail,
-    required String password,
     String city = 'Bengaluru',
   }) async {
+    final token = state.pendingGoogleIdToken ?? '';
+    if (token.isEmpty) {
+      return 'Google session expired. Please click Continue with Google again.';
+    }
     try {
-      final idToken = await FirebaseClient.tryGetIdToken(
-        email: adminEmail,
-        password: password,
-        createAccount: true,
-      );
       final resp = await _api.orgSignup(
         name: name,
         licenseNo: licenseNo,
-        adminEmail: adminEmail,
-        password: password,
-        firebaseIdToken: idToken,
+        firebaseIdToken: token,
         city: city,
       );
       final resolvedOrgId = resp['org_id']?.toString() ?? '';
       _api.setOrgId(resolvedOrgId);
       state = state.copyWith(
         isAuthenticated: true,
+        clearPendingGoogle: true,
         activeOrgId: resolvedOrgId,
         activeOrgName: resp['org_name']?.toString() ?? name,
         orgCode: resp['org_code']?.toString(),
-        adminEmail: resp['admin_email']?.toString() ?? adminEmail,
+        adminEmail: resp['admin_email']?.toString() ?? state.pendingGoogleEmail,
         leads: const [],
         products: const [],
         stockouts: const [],
@@ -396,53 +534,88 @@ class FieldAppNotifier extends StateNotifier<FieldAppState> {
         inventoryStatus: const {'summary': {}, 'batches': []},
         statusBanner: 'Organization "$name" provisioned (${resp['org_code']}).',
       );
+      _lastGoogleResult = null;
       await refreshData();
       return null;
+    } on DioException catch (e) {
+      final resData = e.response?.data;
+      if (resData is Map && resData['detail'] != null) {
+        return resData['detail'].toString();
+      }
+      return e.message ?? e.toString();
     } catch (e) {
       return e.toString();
     }
   }
 
-  Future<String?> loginOrganization({
-    String? adminEmail,
-    String? orgCode,
+  Future<String?> completeGoogleDoctorSignup({
+    required String doctorName,
+    required String kmcRegNo,
+    required String specialty,
+    required String seniority,
+    required String hospitalName,
     String? orgId,
-    String? password,
   }) async {
+    final token = state.pendingGoogleIdToken ?? '';
+    if (token.isEmpty) {
+      return 'Google session expired. Please click Continue with Google again.';
+    }
     try {
-      String? idToken;
-      if (adminEmail != null && adminEmail.isNotEmpty && password != null && password.isNotEmpty) {
-        idToken = await FirebaseClient.tryGetIdToken(
-          email: adminEmail,
-          password: password,
-          createAccount: false,
-        );
-      }
-      final resp = await _api.orgLogin(
-        adminEmail: adminEmail,
-        orgCode: orgCode,
+      final resp = await _api.doctorRegister(
+        firebaseIdToken: token,
+        doctorName: doctorName,
+        kmcRegNo: kmcRegNo,
+        specialty: specialty,
+        seniority: seniority,
+        hospitalName: hospitalName,
         orgId: orgId,
-        password: password,
-        firebaseIdToken: idToken,
       );
       final resolvedOrgId = resp['org_id']?.toString() ?? '';
       _api.setOrgId(resolvedOrgId);
+      final doctor = Map<String, dynamic>.from((resp['doctor'] as Map?) ?? {});
       state = state.copyWith(
         isAuthenticated: true,
+        isDoctorMode: true,
+        doctorProfile: doctor,
+        clearPendingGoogle: true,
         activeOrgId: resolvedOrgId,
-        activeOrgName: resp['org_name']?.toString() ?? '',
+        activeOrgName: resp['org_name']?.toString() ?? hospitalName,
         orgCode: resp['org_code']?.toString(),
-        adminEmail: resp['admin_email']?.toString() ?? adminEmail,
-        statusBanner: 'Signed into ${resp['org_name']} (${resp['org_id']}).',
+        adminEmail: resp['email']?.toString() ?? state.pendingGoogleEmail,
+        leads: const [],
+        products: const [],
+        stockouts: const [],
+        reps: const [],
+        telemetry: const {},
+        kolGraph: const {},
+        complianceLogs: const [],
+        clinicalCases: const [],
+        inventoryStatus: const {'summary': {}, 'batches': []},
+        doctorQuotas: const {'quotas': [], 'requests': []},
+        statusBanner: 'Doctor workspace ready for ${doctor['doctor_name'] ?? doctorName}.',
       );
+      _lastGoogleResult = null;
       await refreshData();
       return null;
+    } on DioException catch (e) {
+      final resData = e.response?.data;
+      if (resData is Map && resData['detail'] != null) {
+        return resData['detail'].toString();
+      }
+      return e.message ?? e.toString();
     } catch (e) {
       return e.toString();
     }
   }
 
+  Future<void> cancelPendingGoogleSignup() async {
+    _lastGoogleResult = null;
+    await FirebaseClient.signOut();
+    state = state.copyWith(clearPendingGoogle: true, isAuthenticated: false);
+  }
+
   Future<void> logoutOrganization() async {
+    _lastGoogleResult = null;
     await FirebaseClient.signOut();
     _api.clearOrgId();
     await _db.clearCachedLeads();
@@ -454,6 +627,8 @@ class FieldAppNotifier extends StateNotifier<FieldAppState> {
       isOnline: state.isOnline,
     );
   }
+
+  Future<void> signOut() => logoutOrganization();
 
   Future<Map<String, dynamic>> createSalesRep(Map<String, dynamic> payload) async {
     final res = await _api.createRep(payload);
@@ -492,6 +667,62 @@ class FieldAppNotifier extends StateNotifier<FieldAppState> {
 
   Future<Map<String, dynamic>> logClinicalCase(Map<String, dynamic> payload) async {
     final res = await _api.createClinicalCase(payload);
+    await refreshManagerData();
+    return res;
+  }
+
+  Future<Map<String, dynamic>> requestDoctorEvaluationSample({
+    required String productId,
+    required int quantityPacks,
+    required int patientCourseEquiv,
+    String? clinicalIndication,
+  }) async {
+    final res = await _api.requestDoctorSample(
+      doctorId: state.doctorId,
+      productId: productId,
+      quantityPacks: quantityPacks,
+      patientCourseEquiv: patientCourseEquiv,
+      clinicalIndication: clinicalIndication,
+    );
+    await refreshManagerData();
+    return res;
+  }
+
+  Future<Map<String, dynamic>> submitDoctorAdrReport({
+    String? productId,
+    String? productName,
+    required String reportedSymptoms,
+    required String severity,
+    String? patientAgeGroup,
+    String? caseNotes,
+  }) async {
+    final res = await _api.submitDoctorAdr(
+      doctorId: state.doctorId,
+      productId: productId,
+      productName: productName,
+      reportedSymptoms: reportedSymptoms,
+      severity: severity,
+      patientAgeGroup: patientAgeGroup,
+      caseNotes: caseNotes,
+    );
+    await refreshManagerData();
+    return res;
+  }
+
+  Future<Map<String, dynamic>> submitDoctorMslQuestion({
+    String? productCode,
+    required String doctorQuestion,
+    String? anonymizedCaseNotes,
+    String? attachmentFilename,
+  }) async {
+    final res = await _api.submitDoctorMslInquiry(
+      doctorId: state.doctorId,
+      doctorName: state.doctorName,
+      productCode: productCode,
+      doctorQuestion: doctorQuestion,
+      anonymizedCaseNotes: anonymizedCaseNotes,
+      attachmentFilename: attachmentFilename,
+    );
     await refreshManagerData();
     return res;
   }

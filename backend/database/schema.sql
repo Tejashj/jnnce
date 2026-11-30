@@ -407,3 +407,47 @@ CREATE TABLE IF NOT EXISTS clinical_case_prescriptions (
 );
 
 CREATE INDEX IF NOT EXISTS idx_clinical_cases_org ON clinical_case_prescriptions (org_id, specialty, doctor_seniority, created_at DESC);
+
+-- ----------------------------------------------------------------------------
+-- 16. doctors (Google-authenticated Clinical Workstation profiles)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS doctors (
+    doctor_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    org_id TEXT NOT NULL DEFAULT 'org_default_pharma',
+    firebase_uid TEXT NOT NULL UNIQUE,
+    email TEXT NOT NULL UNIQUE,
+    doctor_name TEXT NOT NULL,
+    kmc_reg_no TEXT NOT NULL,
+    specialty TEXT NOT NULL,
+    seniority TEXT NOT NULL CHECK (seniority IN ('Senior_KOL', 'Consultant', 'Junior_Resident')),
+    hospital_name TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_doctors_org ON doctors (org_id, seniority, specialty);
+
+CREATE TRIGGER trg_doctors_updated_at
+    BEFORE UPDATE ON doctors
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- ----------------------------------------------------------------------------
+-- 17. doctor_sample_requests (UCPMP 2024 Doctor Digital Sample Quota Ledger)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS doctor_sample_requests (
+    request_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    org_id TEXT NOT NULL DEFAULT 'org_default_pharma',
+    doctor_id UUID NOT NULL REFERENCES doctors(doctor_id) ON DELETE CASCADE,
+    product_id UUID NOT NULL REFERENCES product_catalog(id) ON DELETE RESTRICT,
+    sku_code TEXT NOT NULL,
+    product_name TEXT NOT NULL,
+    quantity_packs INTEGER NOT NULL CHECK (quantity_packs > 0),
+    patient_course_equiv INTEGER NOT NULL DEFAULT 1 CHECK (patient_course_equiv >= 1),
+    clinical_indication TEXT,
+    status TEXT NOT NULL DEFAULT 'Approved_Quota',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_doctor_sample_requests_quota ON doctor_sample_requests (org_id, doctor_id, product_id, created_at DESC);

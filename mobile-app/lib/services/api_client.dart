@@ -60,9 +60,8 @@ class PharmaApiClient {
   Future<Map<String, dynamic>> orgSignup({
     required String name,
     required String licenseNo,
-    required String adminEmail,
-    String? password,
-    String? firebaseIdToken,
+    required String firebaseIdToken,
+    String? adminEmail,
     String city = 'Bengaluru',
   }) async {
     final resp = await _dio.post(
@@ -70,10 +69,8 @@ class PharmaApiClient {
       data: {
         'name': name,
         'license_no': licenseNo,
-        'admin_email': adminEmail,
-        if (password != null && password.isNotEmpty) 'password': password,
-        if (firebaseIdToken != null && firebaseIdToken.isNotEmpty)
-          'firebase_id_token': firebaseIdToken,
+        'firebase_id_token': firebaseIdToken,
+        if (adminEmail != null && adminEmail.isNotEmpty) 'admin_email': adminEmail,
         'city': city,
       },
     );
@@ -85,21 +82,54 @@ class PharmaApiClient {
   }
 
   Future<Map<String, dynamic>> orgLogin({
-    String? adminEmail,
-    String? orgCode,
-    String? orgId,
-    String? password,
-    String? firebaseIdToken,
+    required String firebaseIdToken,
   }) async {
     final resp = await _dio.post(
       '/api/auth/org-login',
       data: {
-        if (adminEmail != null && adminEmail.isNotEmpty) 'admin_email': adminEmail,
-        if (orgCode != null && orgCode.isNotEmpty) 'org_code': orgCode,
-        if (orgId != null && orgId.isNotEmpty) 'org_id': orgId,
-        if (password != null && password.isNotEmpty) 'password': password,
-        if (firebaseIdToken != null && firebaseIdToken.isNotEmpty)
-          'firebase_id_token': firebaseIdToken,
+        'firebase_id_token': firebaseIdToken,
+      },
+    );
+    final data = Map<String, dynamic>.from(resp.data as Map);
+    if (data['org_id'] != null) {
+      setOrgId(data['org_id'].toString());
+    }
+    return data;
+  }
+
+  Future<Map<String, dynamic>> doctorLogin({
+    required String firebaseIdToken,
+  }) async {
+    final resp = await _dio.post(
+      '/api/auth/doctor-login',
+      data: {'firebase_id_token': firebaseIdToken},
+    );
+    final data = Map<String, dynamic>.from(resp.data as Map);
+    if (data['org_id'] != null) {
+      setOrgId(data['org_id'].toString());
+    }
+    return data;
+  }
+
+  Future<Map<String, dynamic>> doctorRegister({
+    required String firebaseIdToken,
+    required String doctorName,
+    required String kmcRegNo,
+    required String specialty,
+    required String seniority,
+    required String hospitalName,
+    String? orgId,
+  }) async {
+    final resp = await _dio.post(
+      '/api/auth/doctor-register',
+      data: {
+        'firebase_id_token': firebaseIdToken,
+        'doctor_name': doctorName,
+        'kmc_reg_no': kmcRegNo,
+        'specialty': specialty,
+        'seniority': seniority,
+        'hospital_name': hospitalName,
+        if (orgId != null && orgId.trim().isNotEmpty) 'org_id': orgId.trim(),
       },
     );
     final data = Map<String, dynamic>.from(resp.data as Map);
@@ -436,6 +466,90 @@ class PharmaApiClient {
         'patient_age_group': patientAgeGroup,
         'case_description': caseDescription,
         'top_k': topK,
+      },
+    );
+    return Map<String, dynamic>.from(resp.data as Map);
+  }
+
+  Future<Map<String, dynamic>> fetchDoctorSampleQuotas({
+    String? doctorId,
+    String? orgId,
+  }) async {
+    final resp = await _dio.get(
+      '/api/doctor/sample-quotas',
+      queryParameters: {
+        if (doctorId != null && doctorId.isNotEmpty) 'doctor_id': doctorId,
+        if (orgId != null && orgId.isNotEmpty) 'org_id': orgId,
+      },
+    );
+    return Map<String, dynamic>.from(resp.data as Map);
+  }
+
+  Future<Map<String, dynamic>> requestDoctorSample({
+    required String doctorId,
+    required String productId,
+    required int quantityPacks,
+    required int patientCourseEquiv,
+    String? clinicalIndication,
+  }) async {
+    final resp = await _dio.post(
+      '/api/doctor/sample-request',
+      data: {
+        'doctor_id': doctorId,
+        'product_id': productId,
+        'quantity_packs': quantityPacks,
+        'patient_course_equiv': patientCourseEquiv,
+        if (clinicalIndication != null && clinicalIndication.trim().isNotEmpty)
+          'clinical_indication': clinicalIndication.trim(),
+      },
+    );
+    return Map<String, dynamic>.from(resp.data as Map);
+  }
+
+  Future<Map<String, dynamic>> submitDoctorAdr({
+    String? doctorId,
+    String? productId,
+    String? productName,
+    required String reportedSymptoms,
+    required String severity,
+    String? patientAgeGroup,
+    String? caseNotes,
+  }) async {
+    final resp = await _dio.post(
+      '/api/safety/adr',
+      data: {
+        if (doctorId != null && doctorId.isNotEmpty) 'doctor_id': doctorId,
+        if (productId != null && productId.isNotEmpty) 'product_id': productId,
+        if (productName != null && productName.isNotEmpty) 'product_name': productName,
+        'reported_symptoms': reportedSymptoms,
+        'severity': severity,
+        if (patientAgeGroup != null && patientAgeGroup.isNotEmpty)
+          'patient_age_group': patientAgeGroup,
+        if (caseNotes != null && caseNotes.trim().isNotEmpty) 'case_notes': caseNotes.trim(),
+      },
+    );
+    return Map<String, dynamic>.from(resp.data as Map);
+  }
+
+  Future<Map<String, dynamic>> submitDoctorMslInquiry({
+    String? doctorId,
+    String? doctorName,
+    String? productCode,
+    required String doctorQuestion,
+    String? anonymizedCaseNotes,
+    String? attachmentFilename,
+  }) async {
+    final resp = await _dio.post(
+      '/api/doctor/msl-inquiry',
+      data: {
+        if (doctorId != null && doctorId.isNotEmpty) 'doctor_id': doctorId,
+        if (doctorName != null && doctorName.isNotEmpty) 'doctor_name': doctorName,
+        if (productCode != null && productCode.isNotEmpty) 'product_code': productCode,
+        'doctor_question': doctorQuestion,
+        if (anonymizedCaseNotes != null && anonymizedCaseNotes.trim().isNotEmpty)
+          'anonymized_case_notes': anonymizedCaseNotes.trim(),
+        if (attachmentFilename != null && attachmentFilename.isNotEmpty)
+          'attachment_filename': attachmentFilename,
       },
     );
     return Map<String, dynamic>.from(resp.data as Map);

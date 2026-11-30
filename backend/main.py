@@ -22,6 +22,7 @@ import hashlib
 import httpx
 from fastapi import FastAPI, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from backend.database.dual_store import DualStore
@@ -40,6 +41,7 @@ from backend.services.compliance_firewall import (
     scan_text_for_pv_and_msl,
     screen_promotional_draft,
     validate_and_dispatch_sample_or_scheme,
+    validate_and_record_doctor_sample_request,
 )
 from backend.services.dedup_and_enrich import (
     find_duplicate_lead,
@@ -144,19 +146,61 @@ def _resolve_scope(
 class OrgSignupRequest(BaseModel):
     name: str
     license_no: str
-    admin_email: str
-    password: str | None = None
-    org_id: str | None = None
     firebase_id_token: str | None = None
+    admin_email: str | None = None
+    org_id: str | None = None
     city: str = "Bengaluru"
 
 
 class OrgLoginRequest(BaseModel):
+    firebase_id_token: str | None = None
     admin_email: str | None = None
     org_code: str | None = None
     org_id: str | None = None
-    password: str | None = None
+
+
+class DoctorLoginRequest(BaseModel):
     firebase_id_token: str | None = None
+
+
+class DoctorRegisterRequest(BaseModel):
+    firebase_id_token: str | None = None
+    doctor_name: str = Field(..., min_length=1)
+    kmc_reg_no: str = Field(..., min_length=1)
+    specialty: str = Field(..., min_length=1)
+    seniority: str = Field("Consultant", pattern="^(Senior_KOL|Consultant|Junior_Resident)$")
+    hospital_name: str = Field(..., min_length=1)
+    org_id: str | None = None
+
+
+class DoctorSampleRequest(BaseModel):
+    doctor_id: str = Field(..., min_length=1)
+    product_id: str = Field(..., min_length=1)
+    quantity_packs: int = Field(..., gt=0)
+    patient_course_equiv: int = Field(1, ge=1)
+    clinical_indication: str | None = None
+    org_id: str | None = None
+
+
+class DoctorAdrRequest(BaseModel):
+    doctor_id: str | None = None
+    product_id: str | None = None
+    product_name: str | None = None
+    reported_symptoms: str = Field(..., min_length=3)
+    severity: str = Field("Moderate", pattern="^(Mild|Moderate|Severe)$")
+    patient_age_group: str | None = None
+    case_notes: str | None = None
+    org_id: str | None = None
+
+
+class DoctorMslInquiryRequest(BaseModel):
+    doctor_id: str | None = None
+    doctor_name: str | None = None
+    product_code: str | None = None
+    doctor_question: str = Field(..., min_length=3)
+    anonymized_case_notes: str | None = None
+    attachment_filename: str | None = None
+    org_id: str | None = None
 
 
 class SalesRepCreateRequest(BaseModel):
@@ -617,8 +661,27 @@ def health_check() -> dict[str, Any]:
 @app.post("/api/auth/org-signup")
 def org_signup(req: OrgSignupRequest) -> dict[str, Any]:
     store = get_store()
-    email = req.admin_email.strip().lower()
+    if not req.firebase_id_token or not req.firebase_id_token.strip():
+        raise HTTPException(
+            status_code=401,
+            detail="Verified Google/Firebase ID token is required for organization signup.",
+        )
+
+    claims, auth_mode = _verify_request_firebase_token(store, req.firebase_id_token)
+    firebase_uid = str(claims.get("uid") or "").strip()
+    token_email = str(claims.get("email") or "").strip().lower()
+    email = token_email or (req.admin_email or "").strip().lower()
+    if not email:
+        raise HTTPException(
+            status_code=400,
+            detail="Verified Google token does not contain an email address.",
+        )
+    if not firebase_uid:
+        firebase_uid = f"google-{uuid.uuid4().hex[:10]}"
+
     existing_orgs = store._select_rows("organizations", {"admin_email": email})
+    if not existing_orgs and firebase_uid:
+        existing_orgs = store._select_rows("organizations", {"firebase_uid": firebase_uid})
     if existing_orgs and not req.org_id:
         raise HTTPException(
             status_code=409,
@@ -629,12 +692,6 @@ def org_signup(req: OrgSignupRequest) -> dict[str, Any]:
     org_id = (req.org_id or f"org_{slug_base}_{uuid.uuid4().hex[:4]}").strip()
     tenant_id = _org_uuid(org_id)
     org_code = f"PL-{uuid.uuid5(uuid.NAMESPACE_DNS, org_id).hex[:6].upper()}"
-
-    firebase_uid = f"local-{uuid.uuid4().hex[:10]}"
-    auth_mode = "local_org_auth"
-    if req.firebase_id_token:
-        claims, auth_mode = _verify_request_firebase_token(store, req.firebase_id_token)
-        firebase_uid = str(claims.get("uid") or firebase_uid)
 
     store.upsert_tenant({"id": tenant_id, "name": req.name.strip(), "slug": org_id})
     org = store.upsert_organization(
@@ -666,49 +723,39 @@ def org_signup(req: OrgSignupRequest) -> dict[str, Any]:
 
 
 @app.post("/api/auth/org-login")
-def org_login(req: OrgLoginRequest) -> dict[str, Any]:
+def org_login(req: OrgLoginRequest) -> Any:
     store = get_store()
+    if not req.firebase_id_token or not req.firebase_id_token.strip():
+        raise HTTPException(
+            status_code=401,
+            detail="Verified Google/Firebase ID token is required to sign in.",
+        )
+
+    claims, auth_mode = _verify_request_firebase_token(store, req.firebase_id_token)
+    uid = str(claims.get("uid") or "").strip()
+    claim_email = str(claims.get("email") or "").strip().lower()
+
     matched_org: dict[str, Any] | None = None
-    auth_mode = "local_org_auth"
-
-    if req.firebase_id_token:
-        claims, auth_mode = _verify_request_firebase_token(store, req.firebase_id_token)
-        uid = str(claims.get("uid") or "")
-        claim_email = str(claims.get("email") or "").strip().lower()
-        if uid:
-            by_uid = store._select_rows("organizations", {"firebase_uid": uid})
-            if by_uid:
-                matched_org = by_uid[0]
-        if matched_org is None and claim_email:
-            by_email = store._select_rows("organizations", {"admin_email": claim_email})
-            if by_email:
-                matched_org = by_email[0]
-
-    if matched_org is None and req.org_id:
-        candidate = store.get_organization(req.org_id.strip())
-        if candidate is not None:
-            if req.admin_email and candidate["admin_email"].lower() != req.admin_email.strip().lower():
-                raise HTTPException(status_code=401, detail="Email does not match organization record.")
-            matched_org = candidate
-
-    if matched_org is None and req.admin_email:
-        email = req.admin_email.strip().lower()
-        rows = store._select_rows("organizations", {"admin_email": email})
-        if rows:
-            candidate = rows[0]
-            if req.org_code and candidate.get("org_code") and candidate["org_code"] != req.org_code.strip():
-                raise HTTPException(status_code=401, detail="Invalid organization code.")
-            matched_org = candidate
-
-    if matched_org is None and req.org_code:
-        rows = store._select_rows("organizations", {"org_code": req.org_code.strip()})
-        if rows:
-            matched_org = rows[0]
+    if uid:
+        by_uid = store._select_rows("organizations", {"firebase_uid": uid})
+        if by_uid:
+            matched_org = by_uid[0]
+    if matched_org is None and claim_email:
+        by_email = store._select_rows("organizations", {"admin_email": claim_email})
+        if by_email:
+            matched_org = by_email[0]
 
     if matched_org is None:
-        raise HTTPException(status_code=401, detail="Invalid organization credentials.")
+        return JSONResponse(
+            status_code=404,
+            content={
+                "detail": "ORG_NOT_REGISTERED",
+                "email": claim_email,
+                "firebase_uid": uid,
+            },
+        )
 
-    uid = str(matched_org.get("firebase_uid") or f"org-{matched_org['org_id']}")
+    resolved_uid = str(matched_org.get("firebase_uid") or uid)
     return {
         "authenticated": True,
         "auth_mode": auth_mode,
@@ -718,9 +765,135 @@ def org_login(req: OrgLoginRequest) -> dict[str, Any]:
         "license_no": matched_org["license_no"],
         "admin_email": matched_org["admin_email"],
         "org_code": matched_org.get("org_code"),
-        "firebase_uid": uid,
-        "session_token": f"dev:{uid}:{matched_org['admin_email']}:{matched_org['org_id']}",
+        "firebase_uid": resolved_uid,
+        "session_token": f"dev:{resolved_uid}:{matched_org['admin_email']}:{matched_org['org_id']}",
         "organization": matched_org,
+    }
+
+
+def _resolve_doctor_workspace(store: DualStore, raw_org_ref: str | None, fallback_uid: str) -> tuple[str, str, str]:
+    ref = (raw_org_ref or "").strip()
+    if ref:
+        org_row = store.get_organization(ref)
+        if org_row is None:
+            by_code = store._select_rows("organizations", {"org_code": ref.upper()})
+            if by_code:
+                org_row = by_code[0]
+        if org_row is not None:
+            return org_row["org_id"], org_row["tenant_id"], org_row["name"]
+        org_id, tenant_id, _ = _resolve_scope(store, None, None, ref, ensure_tenant=True)
+        return org_id, tenant_id, ref
+
+    org_id, tenant_id, _ = _resolve_scope(
+        store, None, None, f"org_doc_{fallback_uid[:8]}", ensure_tenant=True
+    )
+    return org_id, tenant_id, "Clinical Workstation"
+
+
+@app.post("/api/auth/doctor-login")
+def doctor_login(req: DoctorLoginRequest) -> Any:
+    store = get_store()
+    if not req.firebase_id_token or not req.firebase_id_token.strip():
+        raise HTTPException(
+            status_code=401,
+            detail="Verified Google/Firebase ID token is required for Doctor login.",
+        )
+
+    claims, auth_mode = _verify_request_firebase_token(store, req.firebase_id_token)
+    uid = str(claims.get("uid") or "").strip()
+    claim_email = str(claims.get("email") or "").strip().lower()
+
+    matched_doc: dict[str, Any] | None = None
+    if uid:
+        by_uid = store._select_rows("doctors", {"firebase_uid": uid})
+        if by_uid:
+            matched_doc = by_uid[0]
+    if matched_doc is None and claim_email:
+        by_email = store._select_rows("doctors", {"email": claim_email})
+        if by_email:
+            matched_doc = by_email[0]
+
+    if matched_doc is None:
+        return JSONResponse(
+            status_code=404,
+            content={
+                "detail": "DOCTOR_NOT_REGISTERED",
+                "email": claim_email,
+                "firebase_uid": uid,
+            },
+        )
+
+    org_row = store.get_organization(matched_doc["org_id"])
+    org_name = org_row["name"] if org_row else matched_doc["hospital_name"]
+    return {
+        "authenticated": True,
+        "auth_mode": auth_mode,
+        "doctor": matched_doc,
+        "doctor_id": matched_doc["doctor_id"],
+        "org_id": matched_doc["org_id"],
+        "tenant_id": matched_doc["tenant_id"],
+        "org_name": org_name,
+        "org_code": org_row.get("org_code") if org_row else None,
+        "email": matched_doc["email"],
+        "firebase_uid": matched_doc["firebase_uid"],
+    }
+
+
+@app.post("/api/auth/doctor-register")
+def doctor_register(req: DoctorRegisterRequest) -> dict[str, Any]:
+    store = get_store()
+    if not req.firebase_id_token or not req.firebase_id_token.strip():
+        raise HTTPException(
+            status_code=401,
+            detail="Verified Google/Firebase ID token is required for Doctor registration.",
+        )
+
+    claims, auth_mode = _verify_request_firebase_token(store, req.firebase_id_token)
+    firebase_uid = str(claims.get("uid") or "").strip()
+    email = str(claims.get("email") or "").strip().lower()
+    if not email:
+        raise HTTPException(
+            status_code=400,
+            detail="Verified Google token does not contain an email address.",
+        )
+    if not firebase_uid:
+        firebase_uid = f"google-doc-{uuid.uuid4().hex[:10]}"
+
+    existing = store._select_rows("doctors", {"firebase_uid": firebase_uid}) or store._select_rows(
+        "doctors", {"email": email}
+    )
+    if existing:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Doctor account for '{email}' is already registered.",
+        )
+
+    org_id, tenant_id, org_name = _resolve_doctor_workspace(store, req.org_id, firebase_uid)
+    saved = store.upsert_doctor(
+        {
+            "tenant_id": tenant_id,
+            "org_id": org_id,
+            "firebase_uid": firebase_uid,
+            "email": email,
+            "doctor_name": req.doctor_name.strip(),
+            "kmc_reg_no": req.kmc_reg_no.strip(),
+            "specialty": req.specialty.strip(),
+            "seniority": req.seniority,
+            "hospital_name": req.hospital_name.strip(),
+        }
+    )
+    org_row = store.get_organization(org_id)
+    return {
+        "authenticated": True,
+        "auth_mode": auth_mode,
+        "doctor": saved,
+        "doctor_id": saved["doctor_id"],
+        "org_id": saved["org_id"],
+        "tenant_id": saved["tenant_id"],
+        "org_name": org_name,
+        "org_code": org_row.get("org_code") if org_row else None,
+        "email": saved["email"],
+        "firebase_uid": saved["firebase_uid"],
     }
 
 
@@ -1225,6 +1398,178 @@ def clinical_recommend_for_junior(
         case_description=req.case_description,
         top_k=req.top_k,
     )
+
+
+@app.get("/api/doctor/sample-quotas")
+def doctor_sample_quotas(
+    doctor_id: str | None = Query(None),
+    org_id: str | None = Query(None),
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    store = get_store()
+    resolved_org, _, _ = _resolve_scope(store, x_org_id, None, org_id)
+    products = store._select_rows("product_catalog", {"org_id": resolved_org})
+    reqs = (
+        store._select_rows(
+            "doctor_sample_requests",
+            {"org_id": resolved_org, "doctor_id": doctor_id},
+        )
+        if doctor_id
+        else []
+    )
+    current_year = datetime.now(timezone.utc).year
+    used_by_prod: dict[str, int] = {}
+    for r in reqs:
+        if str(r.get("created_at", "")).startswith(str(current_year)):
+            pid = str(r.get("product_id", ""))
+            used_by_prod[pid] = used_by_prod.get(pid, 0) + int(r.get("quantity_packs", 0))
+
+    quotas = []
+    for p in products:
+        pid = p["id"]
+        annual_cap = min(int(p.get("ucpcp_annual_sample_cap") or 12), 12)
+        if annual_cap <= 0:
+            annual_cap = 12
+        used = used_by_prod.get(pid, 0)
+        quotas.append(
+            {
+                "product_id": pid,
+                "sku_code": p.get("sku_code"),
+                "name": p.get("name"),
+                "composition": p.get("composition", ""),
+                "track_type": p.get("track_type"),
+                "safety_verdict": p.get("safety_verdict", "Approved"),
+                "is_controlled_sedative": bool(p.get("is_controlled_sedative")),
+                "annual_cap": annual_cap,
+                "ytd_packs_used": used,
+                "remaining_packs": max(0, annual_cap - used),
+            }
+        )
+    return {
+        "org_id": resolved_org,
+        "doctor_id": doctor_id,
+        "quotas": quotas,
+        "requests": list(reversed(reqs)),
+    }
+
+
+@app.post("/api/doctor/sample-request")
+def create_doctor_sample_request(
+    req: DoctorSampleRequest,
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    store = get_store()
+    doc = store.get_doctor(req.doctor_id)
+    if doc is None:
+        raise HTTPException(status_code=404, detail=f"Doctor profile '{req.doctor_id}' not found.")
+
+    org_id = doc["org_id"]
+    tenant_id = doc["tenant_id"]
+    if x_org_id or req.org_id:
+        org_id, tenant_id, _ = _resolve_scope(store, x_org_id, tenant_id, req.org_id, ensure_tenant=True)
+
+    try:
+        res = validate_and_record_doctor_sample_request(
+            store=store,
+            tenant_id=tenant_id,
+            org_id=org_id,
+            doctor_id=req.doctor_id,
+            product_id=req.product_id,
+            quantity_packs=req.quantity_packs,
+            patient_course_equiv=req.patient_course_equiv,
+            clinical_indication=req.clinical_indication,
+        )
+        return {"approved": True, **res}
+    except ComplianceBlockError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "blocked": True,
+                "regulation": exc.regulation,
+                "violated_rules": exc.violated_rules,
+                "message": str(exc),
+            },
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/api/safety/adr")
+def submit_doctor_adr(
+    req: DoctorAdrRequest,
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    store = get_store()
+    resolved_org, resolved_tenant, _ = _resolve_scope(
+        store, x_org_id, None, req.org_id, ensure_tenant=True
+    )
+    if req.doctor_id:
+        doc = store.get_doctor(req.doctor_id)
+        if doc is not None and not (x_org_id or req.org_id):
+            resolved_org = doc["org_id"]
+            resolved_tenant = doc["tenant_id"]
+
+    details = [req.reported_symptoms.strip()]
+    if req.product_name:
+        details.append(f"Suspect Product: {req.product_name.strip()}")
+    if req.patient_age_group:
+        details.append(f"Cohort: {req.patient_age_group.strip()}")
+    if req.case_notes:
+        details.append(f"Case Notes: {req.case_notes.strip()[:500]}")
+
+    saved = store.report_adverse_event(
+        {
+            "tenant_id": resolved_tenant,
+            "product_id": req.product_id,
+            "reported_symptoms": " | ".join(details),
+            "severity": req.severity,
+            "escalated_to_medical_affairs": req.severity == "Severe",
+            "status": "Escalated" if req.severity == "Severe" else "Open",
+        }
+    )
+    return {"recorded": True, "org_id": resolved_org, "adr_event": saved}
+
+
+@app.post("/api/doctor/msl-inquiry")
+def submit_doctor_msl_inquiry(
+    req: DoctorMslInquiryRequest,
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    store = get_store()
+    resolved_org, resolved_tenant, _ = _resolve_scope(
+        store, x_org_id, None, req.org_id, ensure_tenant=True
+    )
+    doc = store.get_doctor(req.doctor_id) if req.doctor_id else None
+    if doc is not None and not (x_org_id or req.org_id):
+        resolved_org = doc["org_id"]
+        resolved_tenant = doc["tenant_id"]
+
+    parts = []
+    doc_label = req.doctor_name or (doc["doctor_name"] if doc else None)
+    if doc_label:
+        parts.append(f"Doctor: {doc_label}")
+    if req.product_code:
+        parts.append(f"SKU: {req.product_code.strip()}")
+    parts.append(f"Inquiry: {req.doctor_question.strip()}")
+    if req.attachment_filename:
+        parts.append(f"Attachment: {req.attachment_filename.strip()}")
+    if req.anonymized_case_notes:
+        parts.append(f"Case Summary: {req.anonymized_case_notes.strip()[:1200]}")
+
+    saved = store.log_medical_inquiry(
+        {
+            "tenant_id": resolved_tenant,
+            "doctor_question": " | ".join(parts),
+            "routed_to_msl": True,
+            "status": "Routed_To_MSL",
+        }
+    )
+    return {
+        "submitted": True,
+        "org_id": resolved_org,
+        "medical_inquiry": saved,
+        "msl_sla_hours": 4,
+    }
 
 
 @app.get("/api/compliance/logs")

@@ -16,53 +16,25 @@ class AuthScreen extends ConsumerStatefulWidget {
 }
 
 class _AuthScreenState extends ConsumerState<AuthScreen> {
-  bool _isSignup = false;
   bool _submitting = false;
   String? _errorMsg;
 
   final TextEditingController _orgNameCtrl = TextEditingController();
   final TextEditingController _licenseCtrl = TextEditingController();
-  final TextEditingController _emailCtrl = TextEditingController();
-  final TextEditingController _orgCodeCtrl = TextEditingController();
-  final TextEditingController _passwordCtrl = TextEditingController();
 
   @override
   void dispose() {
     _orgNameCtrl.dispose();
     _licenseCtrl.dispose();
-    _emailCtrl.dispose();
-    _orgCodeCtrl.dispose();
-    _passwordCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _submit() async {
+  Future<void> _handleGoogleSignIn() async {
     setState(() {
       _submitting = true;
       _errorMsg = null;
     });
-
-    final notifier = ref.read(fieldAppProvider.notifier);
-    String? err;
-    if (_isSignup) {
-      if (_orgNameCtrl.text.trim().isEmpty || _emailCtrl.text.trim().isEmpty) {
-        err = 'Organization name and admin email are required.';
-      } else {
-        err = await notifier.signupOrganization(
-          name: _orgNameCtrl.text.trim(),
-          licenseNo: _licenseCtrl.text.trim(),
-          adminEmail: _emailCtrl.text.trim(),
-          password: _passwordCtrl.text.trim(),
-        );
-      }
-    } else {
-      err = await notifier.loginOrganization(
-        adminEmail: _emailCtrl.text.trim(),
-        orgCode: _orgCodeCtrl.text.trim(),
-        password: _passwordCtrl.text.trim(),
-      );
-    }
-
+    final err = await ref.read(fieldAppProvider.notifier).continueWithGoogle();
     if (mounted) {
       setState(() {
         _submitting = false;
@@ -71,9 +43,44 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     }
   }
 
+  Future<void> _handleCompleteOrgOnboarding() async {
+    final orgName = _orgNameCtrl.text.trim();
+    final licenseNo = _licenseCtrl.text.trim();
+    if (orgName.isEmpty || licenseNo.isEmpty) {
+      setState(() {
+        _errorMsg = 'Organization name and Drug License number are required.';
+      });
+      return;
+    }
+
+    setState(() {
+      _submitting = true;
+      _errorMsg = null;
+    });
+    final err = await ref.read(fieldAppProvider.notifier).completeGoogleOrgSignup(
+          name: orgName,
+          licenseNo: licenseNo,
+        );
+    if (mounted) {
+      setState(() {
+        _submitting = false;
+        _errorMsg = err;
+      });
+    }
+  }
+
+  Future<void> _handleSwitchAccount() async {
+    _orgNameCtrl.clear();
+    _licenseCtrl.clear();
+    setState(() => _errorMsg = null);
+    await ref.read(fieldAppProvider.notifier).cancelPendingGoogleSignup();
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(fieldAppProvider);
+    final pendingEmail = state.pendingGoogleEmail;
+    final isOnboarding = pendingEmail != null && pendingEmail.isNotEmpty;
 
     return Scaffold(
       backgroundColor: const Color(0xFF06090F),
@@ -125,25 +132,83 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 18),
-                  SegmentedButton<bool>(
-                    segments: const [
-                      ButtonSegment(value: false, label: Text('Org Sign In')),
-                      ButtonSegment(value: true, label: Text('Register Pharma Org')),
-                    ],
-                    selected: {_isSignup},
-                    onSelectionChanged: (sel) => setState(() {
-                      _isSignup = sel.first;
-                      _errorMsg = null;
-                    }),
-                  ),
-                  const SizedBox(height: 16),
-                  if (_isSignup) ...[
+                  const SizedBox(height: 22),
+                  if (!isOnboarding) ...[
+                    const Text(
+                      'Sign in with Google',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Authenticate with your Google account to enter your organization workspace or register a new pharma tenant.',
+                      style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8), height: 1.45),
+                    ),
+                    const SizedBox(height: 20),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 46,
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF14B8A6),
+                          foregroundColor: const Color(0xFF041014),
+                          textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                        ),
+                        onPressed: _submitting ? null : _handleGoogleSignIn,
+                        icon: const Icon(Icons.g_mobiledata, size: 28),
+                        label: Text(
+                          _submitting
+                              ? 'Signing in with Google...'
+                              : 'Continue with Google',
+                        ),
+                      ),
+                    ),
+                  ] else ...[
+                    const Text(
+                      'Complete Your Pharma Organization Profile',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF141C2B),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFF14B8A6).withValues(alpha: 0.45)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.verified_user, color: Color(0xFF14B8A6), size: 18),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (state.pendingGoogleName != null &&
+                                    state.pendingGoogleName!.trim().isNotEmpty)
+                                  Text(
+                                    state.pendingGoogleName!,
+                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                                  ),
+                                Text(
+                                  pendingEmail,
+                                  style: const TextStyle(fontSize: 12, color: Color(0xFF5EEAD4)),
+                                ),
+                              ],
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: _submitting ? null : _handleSwitchAccount,
+                            child: const Text('Switch', style: TextStyle(fontSize: 12)),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
                     TextField(
                       controller: _orgNameCtrl,
                       decoration: const InputDecoration(
-                        labelText: 'Pharmaceutical Organization Name',
-                        hintText: 'e.g. Acme Clinical Pharma Pvt Ltd',
+                        labelText: 'Organization Name',
+                        hintText: 'e.g. MedCore Lifesciences Pvt Ltd',
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
@@ -152,48 +217,31 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     TextField(
                       controller: _licenseCtrl,
                       decoration: const InputDecoration(
-                        labelText: 'Drug / CDSCO License Number',
+                        labelText: 'Drug License Number',
                         hintText: 'e.g. DL-KA-2026-0001',
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
                     ),
-                    const SizedBox(height: 12),
-                  ],
-                  TextField(
-                    controller: _emailCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Admin Email',
-                      hintText: 'admin@yourpharma.com',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  if (!_isSignup) ...[
-                    TextField(
-                      controller: _orgCodeCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Organization Code (Optional if signing in via Firebase)',
-                        hintText: 'e.g. PL-XXXXXX',
-                        border: OutlineInputBorder(),
-                        isDense: true,
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 46,
+                      child: FilledButton.icon(
+                        onPressed: _submitting ? null : _handleCompleteOrgOnboarding,
+                        icon: const Icon(Icons.business_center),
+                        label: Text(
+                          _submitting
+                              ? 'Creating Workspace...'
+                              : 'Create Organization Workspace',
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 12),
                   ],
-                  TextField(
-                    controller: _passwordCtrl,
-                    obscureText: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Password (Firebase Auth / Workspace)',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                  ),
                   if (_errorMsg != null) ...[
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 14),
                     Container(
+                      width: double.infinity,
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
                         color: const Color(0xFF2B121B),
@@ -206,24 +254,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                       ),
                     ),
                   ],
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.icon(
-                      onPressed: _submitting ? null : _submit,
-                      icon: Icon(_isSignup ? Icons.business_center : Icons.login),
-                      label: Text(
-                        _submitting
-                            ? 'Authenticating...'
-                            : (_isSignup
-                                ? 'Create Organization Workspace'
-                                : 'Sign In to Workspace'),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 14),
                   Text(
-                    'Endpoint: ${state.apiBaseUrl} · Multi-tenant authentication via Firebase Auth & FastAPI.',
+                    'Endpoint: ${state.apiBaseUrl} · Passwordless Google / Firebase Auth',
                     style: const TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
                   ),
                 ],

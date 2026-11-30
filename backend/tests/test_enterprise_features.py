@@ -93,11 +93,12 @@ class TestEnterpriseFeatures(unittest.TestCase):
             json={
                 "name": "Beta MedTech",
                 "license_no": "DL-DL-2026-2002",
-                "admin_email": "admin@betamedtech.in",
+                "firebase_id_token": "dev:uid-beta-02:admin@betamedtech.in",
             },
         )
         self.assertEqual(signup_b.status_code, 200)
         org_b = signup_b.json()["org_id"]
+        self.assertEqual(signup_b.json()["admin_email"], "admin@betamedtech.in")
         self.assertNotEqual(org_a, org_b)
         self.assertEqual(self.client.get("/api/reps", headers={"X-Org-ID": org_b}).json()["reps"], [])
 
@@ -106,22 +107,25 @@ class TestEnterpriseFeatures(unittest.TestCase):
         self.assertIn(org_a, live_orgs)
         self.assertIn(org_b, live_orgs)
 
-        # 2. Verify org-login via Firebase fallback token and org_code
+        # 2. Verify org-login via Firebase/Google token, 404 ORG_NOT_REGISTERED, and 401 when missing
         login_resp = self.client.post(
             "/api/auth/org-login",
-            json={
-                "admin_email": "admin@alphabiopharma.in",
-                "org_code": data_a["org_code"],
-            },
+            json={"firebase_id_token": "dev:uid-alpha-01:admin@alphabiopharma.in"},
         )
         self.assertEqual(login_resp.status_code, 200)
         self.assertEqual(login_resp.json()["org_id"], org_a)
 
-        bad_login = self.client.post(
+        unregistered_login = self.client.post(
             "/api/auth/org-login",
-            json={"admin_email": "unknown@nope.in", "org_code": "PL-WRONG"},
+            json={"firebase_id_token": "dev:uid-new-google-99:newdoctor@gmail.com"},
         )
-        self.assertEqual(bad_login.status_code, 401)
+        self.assertEqual(unregistered_login.status_code, 404)
+        self.assertEqual(unregistered_login.json()["detail"], "ORG_NOT_REGISTERED")
+        self.assertEqual(unregistered_login.json()["email"], "newdoctor@gmail.com")
+        self.assertEqual(unregistered_login.json()["firebase_uid"], "uid-new-google-99")
+
+        missing_token_login = self.client.post("/api/auth/org-login", json={})
+        self.assertEqual(missing_token_login.status_code, 401)
 
         # 3. Verify strict tenant isolation across leads & products via X-Org-ID
         ingest_a = self.client.post(
@@ -151,7 +155,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
             json={
                 "name": "SafetyCheck Pharma",
                 "license_no": "DL-KA-2026-3003",
-                "admin_email": "qa@safetycheck.in",
+                "firebase_id_token": "dev:uid-safety-03:qa@safetycheck.in",
             },
         ).json()
         org_id = signup["org_id"]
@@ -239,7 +243,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
             json={
                 "name": "ColdChain Bio",
                 "license_no": "DL-TN-2026-4004",
-                "admin_email": "supply@coldchainbio.in",
+                "firebase_id_token": "dev:uid-coldchain-04:supply@coldchainbio.in",
             },
         ).json()
         headers = {"X-Org-ID": signup["org_id"]}
@@ -299,7 +303,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
             json={
                 "name": "ClinicalPeer Org",
                 "license_no": "DL-KA-2026-5005",
-                "admin_email": "medaffairs@clinicalpeer.in",
+                "firebase_id_token": "dev:uid-clinical-05:medaffairs@clinicalpeer.in",
             },
         ).json()
         headers = {"X-Org-ID": signup["org_id"]}
@@ -497,24 +501,51 @@ class TestEnterpriseFeatures(unittest.TestCase):
                 ]
             }
 
+            unregistered_resp = mock.MagicMock()
+            unregistered_resp.status_code = 200
+            unregistered_resp.headers = {"content-type": "application/json; charset=utf-8"}
+            unregistered_resp.json.return_value = {
+                "users": [
+                    {
+                        "localId": "uid-unreg-google-77",
+                        "email": "unregistered@gmail.com",
+                        "emailVerified": True,
+                    }
+                ]
+            }
+
             invalid_resp = mock.MagicMock()
             invalid_resp.status_code = 400
             invalid_resp.headers = {"content-type": "application/json"}
             invalid_resp.json.return_value = {"error": {"code": 400, "message": "INVALID_ID_TOKEN"}}
 
-            with mock.patch("backend.main.httpx.post", side_effect=[valid_resp, valid_resp, invalid_resp]) as post_mock:
+            with mock.patch(
+                "backend.main.httpx.post",
+                side_effect=[unregistered_resp, valid_resp, valid_resp, invalid_resp],
+            ) as post_mock:
+                # Google user valid in Firebase but without an organization -> 404 ORG_NOT_REGISTERED
+                login_unreg = self.client.post(
+                    "/api/auth/org-login",
+                    json={"firebase_id_token": "eyJhbGciOiJSUzI1NiIsImtpZCI6InVuIn0.payload.sig"},
+                )
+                self.assertEqual(login_unreg.status_code, 404)
+                self.assertEqual(login_unreg.json()["detail"], "ORG_NOT_REGISTERED")
+                self.assertEqual(login_unreg.json()["email"], "unregistered@gmail.com")
+                self.assertEqual(login_unreg.json()["firebase_uid"], "uid-unreg-google-77")
+
+                # Email & UID are extracted directly from verified Firebase ID token (no email/password form fields)
                 signup = self.client.post(
                     "/api/auth/org-signup",
                     json={
                         "name": "JNNCE Live Pharma",
                         "license_no": "DL-KA-2026-7788",
-                        "admin_email": "liveadmin@jnncepharma.in",
                         "firebase_id_token": "eyJhbGciOiJSUzI1NiIsImtpZCI6InRlc3QifQ.payload.sig",
                     },
                 )
                 self.assertEqual(signup.status_code, 200)
                 self.assertEqual(signup.json()["auth_mode"], "firebase_auth")
                 self.assertEqual(signup.json()["firebase_uid"], "uid-live-rest-01")
+                self.assertEqual(signup.json()["admin_email"], "liveadmin@jnncepharma.in")
                 self.assertIn("key=fake-web-api-key", post_mock.call_args_list[0].args[0])
 
                 login_ok = self.client.post(
@@ -543,6 +574,170 @@ class TestEnterpriseFeatures(unittest.TestCase):
             self.store.firebase_project_id = orig_project
             self.store.firebase_web_api_key = orig_key
             self.store.firebase_auth_mode = orig_mode
+
+    def test_doctor_google_auth_quotas_adr_and_msl_desk(self) -> None:
+        # 1. Google user not registered as a doctor returns 404 DOCTOR_NOT_REGISTERED
+        unreg = self.client.post(
+            "/api/auth/doctor-login",
+            json={"firebase_id_token": "dev:uid-doc-new:dr.mehta@gmail.com"},
+        )
+        self.assertEqual(unreg.status_code, 404)
+        self.assertEqual(unreg.json()["detail"], "DOCTOR_NOT_REGISTERED")
+        self.assertEqual(unreg.json()["email"], "dr.mehta@gmail.com")
+        self.assertEqual(unreg.json()["firebase_uid"], "uid-doc-new")
+
+        # 2. Sign up an institutional org and register one safe Rx drug + one controlled drug
+        org = self.client.post(
+            "/api/auth/org-signup",
+            json={
+                "name": "JNNCE Clinical Institute",
+                "license_no": "DL-KA-2026-9090",
+                "firebase_id_token": "dev:uid-org-jnnce:admin@jnnceclinic.in",
+            },
+        ).json()
+        org_id = org["org_id"]
+        org_code = org["org_code"]
+        headers = {"X-Org-ID": org_id}
+
+        self.client.post(
+            "/api/products/register",
+            headers=headers,
+            json={
+                "sku_code": "RX-ATZ-20",
+                "name": "CardioStat 20",
+                "composition": "Atorvastatin 20mg",
+                "track_type": "Rx",
+                "rx_required": True,
+                "target_age_groups": ["adult_18_64", "geriatric_65_plus"],
+            },
+        )
+        self.client.post(
+            "/api/products/register",
+            headers=headers,
+            json={
+                "sku_code": "RX-SED-05",
+                "name": "CalmRest 0.5",
+                "composition": "Alprazolam 0.5mg",
+                "track_type": "Rx",
+                "rx_required": True,
+                "is_controlled_sedative": True,
+                "target_age_groups": ["adult_18_64"],
+            },
+        )
+        prods = self.client.get("/api/products", headers=headers).json()["products"]
+        safe_prod = next(p for p in prods if p["sku_code"] == "RX-ATZ-20")
+        sed_prod = next(p for p in prods if p["sku_code"] == "RX-SED-05")
+
+        # 3. Register doctor linked by org_code (PL-XXXXXX) and verify 200 login
+        reg = self.client.post(
+            "/api/auth/doctor-register",
+            json={
+                "firebase_id_token": "dev:uid-doc-new:dr.mehta@gmail.com",
+                "doctor_name": "Dr. Kavita Mehta",
+                "kmc_reg_no": "KMC-88412",
+                "specialty": "Cardiology",
+                "seniority": "Senior_KOL",
+                "hospital_name": "JNNCE Heart Centre",
+                "org_id": org_code,
+            },
+        )
+        self.assertEqual(reg.status_code, 200)
+        reg_json = reg.json()
+        self.assertTrue(reg_json["authenticated"])
+        self.assertEqual(reg_json["org_id"], org_id)
+        doctor_id = reg_json["doctor_id"]
+
+        login = self.client.post(
+            "/api/auth/doctor-login",
+            json={"firebase_id_token": "dev:uid-doc-new:dr.mehta@gmail.com"},
+        )
+        self.assertEqual(login.status_code, 200)
+        self.assertEqual(login.json()["doctor_id"], doctor_id)
+
+        # 4. Initial quotas & UCPMP 2024 12-pack/year + course + sedative guardrails
+        q0 = self.client.get(
+            "/api/doctor/sample-quotas",
+            params={"doctor_id": doctor_id, "org_id": org_id},
+        )
+        self.assertEqual(q0.status_code, 200)
+        self.assertEqual(len(q0.json()["quotas"]), 2)
+
+        req_ok = self.client.post(
+            "/api/doctor/sample-request",
+            headers=headers,
+            json={
+                "doctor_id": doctor_id,
+                "product_id": safe_prod["id"],
+                "quantity_packs": 10,
+                "patient_course_equiv": 2,
+                "clinical_indication": "Dyslipidemia OPD",
+            },
+        )
+        self.assertEqual(req_ok.status_code, 200)
+        self.assertEqual(req_ok.json()["remaining_packs"], 2)
+
+        # Exceeding 12 packs/year must return 422 UCPMP_2024 block
+        req_cap = self.client.post(
+            "/api/doctor/sample-request",
+            headers=headers,
+            json={
+                "doctor_id": doctor_id,
+                "product_id": safe_prod["id"],
+                "quantity_packs": 3,
+                "patient_course_equiv": 1,
+            },
+        )
+        self.assertEqual(req_cap.status_code, 422)
+        self.assertTrue(req_cap.json()["detail"]["blocked"])
+
+        # Controlled sedative evaluation pack must be blocked under CDSCO/UCPMP
+        req_sed = self.client.post(
+            "/api/doctor/sample-request",
+            headers=headers,
+            json={
+                "doctor_id": doctor_id,
+                "product_id": sed_prod["id"],
+                "quantity_packs": 1,
+                "patient_course_equiv": 1,
+            },
+        )
+        self.assertEqual(req_sed.status_code, 422)
+
+        # 5. Severe ADR & MSL scientific inquiry persistence
+        adr = self.client.post(
+            "/api/safety/adr",
+            headers=headers,
+            json={
+                "doctor_id": doctor_id,
+                "product_id": safe_prod["id"],
+                "product_name": "CardioStat 20",
+                "reported_symptoms": "Acute myalgia with elevated CK",
+                "severity": "Severe",
+                "patient_age_group": "geriatric_65_plus",
+                "case_notes": "Discontinued statin, CK 1800 U/L",
+            },
+        )
+        self.assertEqual(adr.status_code, 200)
+        self.assertTrue(adr.json()["adr_event"]["escalated_to_medical_affairs"])
+
+        msl = self.client.post(
+            "/api/doctor/msl-inquiry",
+            headers=headers,
+            json={
+                "doctor_id": doctor_id,
+                "doctor_name": "Dr. Kavita Mehta",
+                "product_code": "RX-ATZ-20",
+                "doctor_question": "Ezetimibe co-administration guidance in CKD stage 4?",
+                "anonymized_case_notes": "Patient eGFR 24 mL/min, LDL 168 mg/dL",
+                "attachment_filename": "ckd_lipid_case.txt",
+            },
+        )
+        self.assertEqual(msl.status_code, 200)
+        self.assertEqual(msl.json()["msl_sla_hours"], 4)
+
+        events = self.client.get("/api/safety/events", headers=headers).json()
+        self.assertGreaterEqual(len(events["adrs"]), 1)
+        self.assertGreaterEqual(len(events["medical_inquiries"]), 1)
 
 
 if __name__ == "__main__":
