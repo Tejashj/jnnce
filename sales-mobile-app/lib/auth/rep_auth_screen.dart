@@ -23,17 +23,40 @@ class _RepAuthScreenState extends ConsumerState<RepAuthScreen> {
 
   final TextEditingController _nameCtrl = TextEditingController();
   final TextEditingController _phoneCtrl = TextEditingController();
-  final TextEditingController _specialtyCtrl = TextEditingController();
-  final TextEditingController _territoryCtrl = TextEditingController();
   final TextEditingController _orgCodeCtrl = TextEditingController();
   String _track = 'MR_Rx';
+  String _specialty = 'Cardiology';
+  String _territoryHub = 'Bengaluru Central';
+
+  static const _territoryHubs = <String, (double, double)>{
+    'Bengaluru Central': (12.9716, 77.5946),
+    'Bengaluru West': (12.9784, 77.5521),
+    'Mumbai Metro': (19.0760, 72.8777),
+    'Pune': (18.5204, 73.8567),
+    'Delhi NCR': (28.6139, 77.2090),
+    'Chennai': (13.0827, 80.2707),
+    'Hyderabad': (17.3850, 78.4867),
+    'Ahmedabad': (23.0225, 72.5714),
+    'Kolkata': (22.5726, 88.3639),
+    'Jaipur': (26.9124, 75.7873),
+  };
+
+  static const _specialties = <String>[
+    'Cardiology',
+    'Oncology',
+    'Endocrinology',
+    'Neurology',
+    'General_Medicine',
+    'Pediatrics',
+    'Pulmonology',
+    'OTC_Retail',
+    'Hospital & Institutional',
+  ];
 
   @override
   void dispose() {
     _nameCtrl.dispose();
     _phoneCtrl.dispose();
-    _specialtyCtrl.dispose();
-    _territoryCtrl.dispose();
     _orgCodeCtrl.dispose();
     super.dispose();
   }
@@ -54,10 +77,8 @@ class _RepAuthScreenState extends ConsumerState<RepAuthScreen> {
 
   Future<void> _handleCompleteOnboarding() async {
     final fullName = _nameCtrl.text.trim();
-    final territory = _territoryCtrl.text.trim();
-    final specialty = _specialtyCtrl.text.trim();
-    if (fullName.isEmpty || territory.isEmpty) {
-      setState(() => _errorMsg = 'Full Name and Assigned Territory are required.');
+    if (fullName.isEmpty) {
+      setState(() => _errorMsg = 'Full Name is required.');
       return;
     }
     setState(() {
@@ -68,10 +89,8 @@ class _RepAuthScreenState extends ConsumerState<RepAuthScreen> {
           name: fullName,
           phone: _phoneCtrl.text.trim(),
           track: _track,
-          specialty: specialty.isNotEmpty
-              ? specialty
-              : (_track == 'Trade_OTC' ? 'OTC_Retail' : 'General_Medicine'),
-          territory: territory,
+          specialty: _specialty,
+          territory: _territoryHub,
           orgId: _orgCodeCtrl.text.trim(),
         );
     if (mounted) {
@@ -85,10 +104,12 @@ class _RepAuthScreenState extends ConsumerState<RepAuthScreen> {
   Future<void> _handleSwitchAccount() async {
     _nameCtrl.clear();
     _phoneCtrl.clear();
-    _specialtyCtrl.clear();
-    _territoryCtrl.clear();
     _orgCodeCtrl.clear();
-    setState(() => _errorMsg = null);
+    setState(() {
+      _specialty = 'Cardiology';
+      _territoryHub = 'Bengaluru Central';
+      _errorMsg = null;
+    });
     await ref.read(repAppProvider.notifier).cancelPendingSignup();
   }
 
@@ -217,28 +238,49 @@ class _RepAuthScreenState extends ConsumerState<RepAuthScreen> {
                         DropdownMenuItem(value: 'Trade_OTC', child: Text('Trade_OTC (Retail Trade)')),
                       ],
                       onChanged: (v) {
-                        if (v != null) setState(() => _track = v);
+                        if (v != null) {
+                          setState(() {
+                            _track = v;
+                            if (_track == 'Trade_OTC' && _specialty == 'Cardiology') {
+                              _specialty = 'OTC_Retail';
+                            }
+                          });
+                        }
                       },
                     ),
                     const SizedBox(height: 10),
-                    TextField(
-                      controller: _specialtyCtrl,
+                    DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      initialValue: _specialty,
                       decoration: const InputDecoration(
                         labelText: 'Specialty',
-                        hintText: 'e.g. Cardiology, OTC_Retail',
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
+                      items: _specialties
+                          .map((s) => DropdownMenuItem(value: s, child: Text(s.replaceAll('_', ' '))))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setState(() => _specialty = v);
+                      },
                     ),
                     const SizedBox(height: 10),
-                    TextField(
-                      controller: _territoryCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Assigned Territory',
-                        hintText: 'e.g. Bengaluru_South',
-                        border: OutlineInputBorder(),
+                    DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      initialValue: _territoryHub,
+                      decoration: InputDecoration(
+                        labelText: 'Territory Hub (Auto GPS)',
+                        helperText:
+                            'Coordinates: ${_territoryHubs[_territoryHub]!.$1.toStringAsFixed(4)}, ${_territoryHubs[_territoryHub]!.$2.toStringAsFixed(4)}',
+                        border: const OutlineInputBorder(),
                         isDense: true,
                       ),
+                      items: _territoryHubs.keys
+                          .map((hub) => DropdownMenuItem(value: hub, child: Text(hub)))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setState(() => _territoryHub = v);
+                      },
                     ),
                     const SizedBox(height: 10),
                     TextField(

@@ -31,16 +31,45 @@ class _WorkforceFailoverViewState extends ConsumerState<WorkforceFailoverView> {
     }
   }
 
+  static const _territoryHubs = <String, (double, double)>{
+    'Bengaluru Central': (12.9716, 77.5946),
+    'Bengaluru West': (12.9784, 77.5521),
+    'Mumbai Metro': (19.0760, 72.8777),
+    'Pune': (18.5204, 73.8567),
+    'Delhi NCR': (28.6139, 77.2090),
+    'Chennai': (13.0827, 80.2707),
+    'Hyderabad': (17.3850, 78.4867),
+    'Ahmedabad': (23.0225, 72.5714),
+    'Kolkata': (22.5726, 88.3639),
+    'Jaipur': (26.9124, 75.7873),
+  };
+
+  static const _specialtyOptions = <String>[
+    'Cardiology',
+    'Oncology',
+    'Endocrinology',
+    'Neurology',
+    'General_Medicine',
+    'Pediatrics',
+    'Pulmonology',
+    'OTC_Retail',
+    'Hospital & Institutional',
+  ];
+
+  static const _capacityPresets = <int>[10, 12, 15, 20];
+
   Future<void> _showAddRepDialog() async {
     final nameCtrl = TextEditingController();
     final emailCtrl = TextEditingController();
     final phoneCtrl = TextEditingController();
-    final specialtyCtrl = TextEditingController();
-    final territoryCtrl = TextEditingController();
-    final latCtrl = TextEditingController();
-    final lngCtrl = TextEditingController();
-    final capCtrl = TextEditingController(text: '50');
     String selectedTrack = 'MR_Rx';
+    String selectedSpecialty = 'Cardiology';
+    String selectedHub = 'Bengaluru Central';
+    final initCoords = _territoryHubs[selectedHub]!;
+    final latCtrl = TextEditingController(text: initCoords.$1.toStringAsFixed(4));
+    final lngCtrl = TextEditingController(text: initCoords.$2.toStringAsFixed(4));
+    final capCtrl = TextEditingController(text: '15');
+    int selectedCap = 15;
     String? dialogError;
     bool saving = false;
 
@@ -51,9 +80,10 @@ class _WorkforceFailoverViewState extends ConsumerState<WorkforceFailoverView> {
           title: const Text('Add Sales Rep'),
           content: SingleChildScrollView(
             child: SizedBox(
-              width: 380,
+              width: 400,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   TextField(
                     controller: nameCtrl,
@@ -83,6 +113,7 @@ class _WorkforceFailoverViewState extends ConsumerState<WorkforceFailoverView> {
                   ),
                   const SizedBox(height: 10),
                   DropdownButtonFormField<String>(
+                    isExpanded: true,
                     initialValue: selectedTrack,
                     decoration: const InputDecoration(
                       labelText: 'Field Track *',
@@ -93,27 +124,55 @@ class _WorkforceFailoverViewState extends ConsumerState<WorkforceFailoverView> {
                       DropdownMenuItem(value: 'MR_Rx', child: Text('MR_Rx (Clinical Rep)')),
                       DropdownMenuItem(value: 'Trade_OTC', child: Text('Trade_OTC (Retail Trade)')),
                     ],
-                    onChanged: (val) => setDialogState(() => selectedTrack = val ?? 'MR_Rx'),
+                    onChanged: (val) => setDialogState(() {
+                      selectedTrack = val ?? 'MR_Rx';
+                      if (selectedTrack == 'Trade_OTC' && selectedSpecialty == 'Cardiology') {
+                        selectedSpecialty = 'OTC_Retail';
+                      }
+                    }),
                   ),
                   const SizedBox(height: 10),
-                  TextField(
-                    controller: specialtyCtrl,
+                  DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    initialValue: selectedSpecialty,
                     decoration: const InputDecoration(
-                      labelText: 'Specialty (comma-separated)',
-                      hintText: 'e.g. Cardiology, General_Medicine',
+                      labelText: 'Primary Specialty *',
                       border: OutlineInputBorder(),
                       isDense: true,
                     ),
+                    items: _specialtyOptions
+                        .map(
+                          (sp) => DropdownMenuItem(
+                            value: sp,
+                            child: Text(sp.replaceAll('_', ' ')),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (val) {
+                      if (val != null) setDialogState(() => selectedSpecialty = val);
+                    },
                   ),
                   const SizedBox(height: 10),
-                  TextField(
-                    controller: territoryCtrl,
+                  DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    initialValue: selectedHub,
                     decoration: const InputDecoration(
-                      labelText: 'Territory Zone *',
-                      hintText: 'e.g. Bengaluru_Central',
+                      labelText: 'Territory Hub *',
                       border: OutlineInputBorder(),
                       isDense: true,
                     ),
+                    items: _territoryHubs.keys
+                        .map((hub) => DropdownMenuItem(value: hub, child: Text(hub)))
+                        .toList(),
+                    onChanged: (val) {
+                      if (val == null) return;
+                      final coords = _territoryHubs[val]!;
+                      setDialogState(() {
+                        selectedHub = val;
+                        latCtrl.text = coords.$1.toStringAsFixed(4);
+                        lngCtrl.text = coords.$2.toStringAsFixed(4);
+                      });
+                    },
                   ),
                   const SizedBox(height: 10),
                   Row(
@@ -123,7 +182,7 @@ class _WorkforceFailoverViewState extends ConsumerState<WorkforceFailoverView> {
                           controller: latCtrl,
                           keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
                           decoration: const InputDecoration(
-                            labelText: 'Latitude',
+                            labelText: 'Latitude (Auto)',
                             border: OutlineInputBorder(),
                             isDense: true,
                           ),
@@ -135,7 +194,7 @@ class _WorkforceFailoverViewState extends ConsumerState<WorkforceFailoverView> {
                           controller: lngCtrl,
                           keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
                           decoration: const InputDecoration(
-                            labelText: 'Longitude',
+                            labelText: 'Longitude (Auto)',
                             border: OutlineInputBorder(),
                             isDense: true,
                           ),
@@ -144,9 +203,34 @@ class _WorkforceFailoverViewState extends ConsumerState<WorkforceFailoverView> {
                     ],
                   ),
                   const SizedBox(height: 10),
+                  const Text(
+                    'Max Capacity Quick-Select',
+                    style: TextStyle(fontSize: 11, color: PharmaLeadColors.textSecondary),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    children: _capacityPresets
+                        .map(
+                          (cap) => ChoiceChip(
+                            label: Text('$cap leads', style: const TextStyle(fontSize: 11)),
+                            selected: selectedCap == cap,
+                            onSelected: (_) => setDialogState(() {
+                              selectedCap = cap;
+                              capCtrl.text = '$cap';
+                            }),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                  const SizedBox(height: 8),
                   TextField(
                     controller: capCtrl,
                     keyboardType: TextInputType.number,
+                    onChanged: (v) {
+                      final parsed = int.tryParse(v.trim());
+                      if (parsed != null) setDialogState(() => selectedCap = parsed);
+                    },
                     decoration: const InputDecoration(
                       labelText: 'Max Lead Capacity',
                       border: OutlineInputBorder(),
@@ -172,9 +256,8 @@ class _WorkforceFailoverViewState extends ConsumerState<WorkforceFailoverView> {
                   : () async {
                       final name = nameCtrl.text.trim();
                       final email = emailCtrl.text.trim();
-                      final territory = territoryCtrl.text.trim();
-                      if (name.isEmpty || email.isEmpty || territory.isEmpty) {
-                        setDialogState(() => dialogError = 'Name, email, and territory are required.');
+                      if (name.isEmpty || email.isEmpty) {
+                        setDialogState(() => dialogError = 'Name and work email are required.');
                         return;
                       }
                       setDialogState(() {
@@ -187,15 +270,13 @@ class _WorkforceFailoverViewState extends ConsumerState<WorkforceFailoverView> {
                           'email': email,
                           if (phoneCtrl.text.trim().isNotEmpty) 'phone': phoneCtrl.text.trim(),
                           'track': selectedTrack,
-                          'specialty': specialtyCtrl.text.trim().isNotEmpty
-                              ? specialtyCtrl.text.trim()
-                              : (selectedTrack == 'Trade_OTC' ? 'OTC_Retail' : 'General_Medicine'),
-                          'territory': territory,
+                          'specialty': selectedSpecialty,
+                          'territory': selectedHub,
                           if (double.tryParse(latCtrl.text.trim()) != null)
                             'latitude': double.parse(latCtrl.text.trim()),
                           if (double.tryParse(lngCtrl.text.trim()) != null)
                             'longitude': double.parse(lngCtrl.text.trim()),
-                          'max_capacity': int.tryParse(capCtrl.text.trim()) ?? 50,
+                          'max_capacity': int.tryParse(capCtrl.text.trim()) ?? selectedCap,
                         });
                         if (ctx.mounted) Navigator.of(ctx).pop(name);
                       } catch (e) {
@@ -215,8 +296,6 @@ class _WorkforceFailoverViewState extends ConsumerState<WorkforceFailoverView> {
     nameCtrl.dispose();
     emailCtrl.dispose();
     phoneCtrl.dispose();
-    specialtyCtrl.dispose();
-    territoryCtrl.dispose();
     latCtrl.dispose();
     lngCtrl.dispose();
     capCtrl.dispose();

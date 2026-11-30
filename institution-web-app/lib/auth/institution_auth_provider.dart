@@ -353,6 +353,12 @@ class InstitutionAppNotifier extends StateNotifier<InstitutionAppState> {
     return res;
   }
 
+  Future<Map<String, dynamic>> quickIngestLead(Map<String, dynamic> payload) async {
+    final res = await _api.ingestLead(payload);
+    await refreshData();
+    return res;
+  }
+
   Future<Map<String, dynamic>> registerMedicineProduct(Map<String, dynamic> payload) async {
     final res = await _api.registerProduct(payload);
     state = state.copyWith(latestSafetyRegistration: res);

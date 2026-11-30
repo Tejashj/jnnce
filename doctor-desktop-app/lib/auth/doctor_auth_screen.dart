@@ -23,10 +23,23 @@ class _DoctorAuthScreenState extends ConsumerState<DoctorAuthScreen> {
 
   final TextEditingController _nameCtrl = TextEditingController();
   final TextEditingController _kmcCtrl = TextEditingController();
-  final TextEditingController _specialtyCtrl = TextEditingController();
+  final TextEditingController _specialtyCtrl = TextEditingController(text: 'Cardiology');
   final TextEditingController _hospitalCtrl = TextEditingController();
   final TextEditingController _orgCodeCtrl = TextEditingController();
+  String _specialty = 'Cardiology';
   String _seniority = 'Consultant';
+
+  static const _specialties = <String>[
+    'Cardiology',
+    'Oncology',
+    'Endocrinology',
+    'Neurology',
+    'General Medicine',
+    'Pediatrics',
+    'Pulmonology',
+    'Orthopedics',
+    'Internal Medicine',
+  ];
 
   @override
   void dispose() {
@@ -55,7 +68,8 @@ class _DoctorAuthScreenState extends ConsumerState<DoctorAuthScreen> {
   Future<void> _handleCompleteOnboarding() async {
     final name = _nameCtrl.text.trim();
     final kmc = _kmcCtrl.text.trim();
-    final specialty = _specialtyCtrl.text.trim();
+    final typedSpec = _specialtyCtrl.text.trim();
+    final specialty = typedSpec.isNotEmpty ? typedSpec : _specialty;
     final hospital = _hospitalCtrl.text.trim();
     if (name.isEmpty || kmc.isEmpty || specialty.isEmpty || hospital.isEmpty) {
       setState(() {
@@ -71,7 +85,7 @@ class _DoctorAuthScreenState extends ConsumerState<DoctorAuthScreen> {
     final err = await ref.read(doctorAppProvider.notifier).completeDoctorSignup(
           doctorName: name,
           kmcRegNo: kmc,
-          specialty: specialty,
+          specialty: specialty.replaceAll(' ', '_'),
           seniority: _seniority,
           hospitalName: hospital,
           orgId: _orgCodeCtrl.text.trim(),
@@ -87,7 +101,8 @@ class _DoctorAuthScreenState extends ConsumerState<DoctorAuthScreen> {
   Future<void> _handleSwitchAccount() async {
     _nameCtrl.clear();
     _kmcCtrl.clear();
-    _specialtyCtrl.clear();
+    _specialtyCtrl.text = 'Cardiology';
+    _specialty = 'Cardiology';
     _hospitalCtrl.clear();
     _orgCodeCtrl.clear();
     setState(() => _errorMsg = null);
@@ -205,30 +220,43 @@ class _DoctorAuthScreenState extends ConsumerState<DoctorAuthScreen> {
                       ),
                     ),
                     const SizedBox(height: 10),
-                    TextField(
+                    DropdownMenu<String>(
                       controller: _specialtyCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Specialty',
-                        hintText: 'e.g. Cardiology, Pediatrics',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
+                      expandedInsets: EdgeInsets.zero,
+                      enableFilter: true,
+                      enableSearch: true,
+                      requestFocusOnTap: true,
+                      initialSelection: _specialty,
+                      label: const Text('Clinical Specialty'),
+                      leadingIcon: const Icon(Icons.medical_information_outlined, size: 18),
+                      dropdownMenuEntries: _specialties
+                          .map((s) => DropdownMenuEntry<String>(value: s, label: s))
+                          .toList(),
+                      onSelected: (v) {
+                        if (v != null) setState(() => _specialty = v);
+                      },
                     ),
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String>(
                       isExpanded: true,
                       initialValue: _seniority,
                       decoration: const InputDecoration(
-                        labelText: 'Seniority',
+                        labelText: 'Seniority Level',
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
                       items: const [
-                        DropdownMenuItem(value: 'Senior_KOL', child: Text('Senior_KOL (Mentor)')),
-                        DropdownMenuItem(value: 'Consultant', child: Text('Consultant')),
+                        DropdownMenuItem(
+                          value: 'Senior_KOL',
+                          child: Text('Senior_KOL — Senior Specialist / KOL'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'Consultant',
+                          child: Text('Consultant — Consultant Physician'),
+                        ),
                         DropdownMenuItem(
                           value: 'Junior_Resident',
-                          child: Text('Junior_Resident (Guidance)'),
+                          child: Text('Junior_Resident — Resident / Junior Doctor'),
                         ),
                       ],
                       onChanged: (v) {

@@ -17,6 +17,7 @@ class DoctorSafetyMslView extends ConsumerStatefulWidget {
 
 class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
   final TextEditingController _symptomsCtrl = TextEditingController();
+  final TextEditingController _adrOtherMedCtrl = TextEditingController();
   final TextEditingController _adrNotesCtrl = TextEditingController();
   final TextEditingController _mslQuestionCtrl = TextEditingController();
   final TextEditingController _mslCaseNotesCtrl = TextEditingController();
@@ -28,10 +29,36 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
   String? _adrFeedback;
 
   String? _mslSkuCode;
+  String _mslCategory = 'Renal / Hepatic Dosing';
   String? _attachedFilename;
   bool _submittingMsl = false;
   String? _mslFeedback;
   int? _lastPrefillNonce;
+
+  static const _otherMedValue = '__OTHER__';
+
+  static const _commonSideEffects = <String>[
+    'Nausea / GI Upset',
+    'Dizziness / Hypotension',
+    'Skin Rash / Pruritus',
+    'Myalgia / Fatigue',
+    'Elevated Liver Enzymes',
+  ];
+
+  static const _mslCategories = <String>[
+    'Renal / Hepatic Dosing',
+    'Drug-Drug Interaction',
+    'Pregnancy / Pediatric Safety',
+    'Clinical Study Data',
+  ];
+
+  static const _cohorts = <String, String>{
+    'pediatric_0_12': 'Child (0-12 yrs)',
+    'adolescent_13_17': 'Teen (13-17 yrs)',
+    'adult_18_64': 'Adult (18-64 yrs)',
+    'geriatric_65_plus': 'Senior (65+ yrs)',
+    'pregnancy': 'Pregnant',
+  };
 
   void _consumePrefillIfAny(DoctorAppState state) {
     final pre = state.safetyPrefill;
@@ -56,6 +83,7 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
   @override
   void dispose() {
     _symptomsCtrl.dispose();
+    _adrOtherMedCtrl.dispose();
     _adrNotesCtrl.dispose();
     _mslQuestionCtrl.dispose();
     _mslCaseNotesCtrl.dispose();
@@ -96,22 +124,27 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
       _submittingAdr = true;
       _adrFeedback = null;
     });
-    final product = state.products.where((p) => p.id == _adrProductId).firstOrNull;
+    final isOther = _adrProductId == _otherMedValue;
+    final product = isOther
+        ? null
+        : state.products.where((p) => p.id == _adrProductId).firstOrNull;
+    final customMed = _adrOtherMedCtrl.text.trim();
     try {
       await ref.read(doctorAppProvider.notifier).submitAdrReport(
             productId: product?.id,
-            productName: product?.name,
+            productName: isOther ? (customMed.isNotEmpty ? customMed : 'Unlisted Medicine') : product?.name,
             reportedSymptoms: _symptomsCtrl.text.trim(),
             severity: _adrSeverity,
             patientAgeGroup: _adrAgeGroup,
             caseNotes: _adrNotesCtrl.text.trim(),
           );
       _symptomsCtrl.clear();
+      _adrOtherMedCtrl.clear();
       _adrNotesCtrl.clear();
       if (mounted) {
         setState(() {
-          _adrFeedback = _adrSeverity == 'Severe'
-              ? 'Severe ADR logged and immediately escalated to Medical Affairs.'
+          _adrFeedback = (_adrSeverity == 'Severe' || _adrSeverity == 'Life-Threatening')
+              ? 'Urgent side-effect report logged and immediately escalated to Medical Affairs.'
               : 'Pharmacovigilance ADR report persisted cleanly.';
         });
       }
@@ -134,7 +167,7 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
     try {
       final res = await ref.read(doctorAppProvider.notifier).submitMslQuestion(
             productCode: _mslSkuCode,
-            doctorQuestion: _mslQuestionCtrl.text.trim(),
+            doctorQuestion: '[$_mslCategory] ${_mslQuestionCtrl.text.trim()}',
             anonymizedCaseNotes: _mslCaseNotesCtrl.text.trim(),
             attachmentFilename: _attachedFilename,
           );
@@ -168,9 +201,11 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
             .map((e) => Map<String, dynamic>.from(e as Map))
             .toList();
 
-    final selectedProdId = (_adrProductId != null && products.any((p) => p.id == _adrProductId))
-        ? _adrProductId
-        : (products.isNotEmpty ? products.first.id : null);
+    final selectedProdId = _adrProductId == _otherMedValue
+        ? _otherMedValue
+        : ((_adrProductId != null && products.any((p) => p.id == _adrProductId))
+            ? _adrProductId
+            : (products.isNotEmpty ? products.first.id : _otherMedValue));
     final selectedSku = (_mslSkuCode != null && products.any((p) => p.skuCode == _mslSkuCode))
         ? _mslSkuCode
         : (products.isNotEmpty ? products.first.skuCode : null);
@@ -321,21 +356,36 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
             accentColor: PharmaLeadColors.hotCritical,
           ),
           const SizedBox(height: 12),
-          if (products.isNotEmpty) ...[
-            DropdownButtonFormField<String>(
-              isExpanded: true,
-              initialValue: selectedProdId,
+          DropdownButtonFormField<String>(
+            isExpanded: true,
+            initialValue: selectedProdId,
+            decoration: const InputDecoration(
+              labelText: 'Suspected Medicine',
+              isDense: true,
+            ),
+            items: [
+              ...products.map(
+                (p) => DropdownMenuItem(value: p.id, child: Text('${p.name} (${p.skuCode})')),
+              ),
+              const DropdownMenuItem(
+                value: _otherMedValue,
+                child: Text('Other / Unlisted Medicine'),
+              ),
+            ],
+            onChanged: (v) => setState(() => _adrProductId = v),
+          ),
+          if (selectedProdId == _otherMedValue) ...[
+            const SizedBox(height: 10),
+            TextField(
+              controller: _adrOtherMedCtrl,
               decoration: const InputDecoration(
-                labelText: 'Medicine Taken by Patient',
+                labelText: 'Unlisted Suspected Medicine Name',
+                hintText: 'e.g. Generic antibiotic or outside prescription',
                 isDense: true,
               ),
-              items: products
-                  .map((p) => DropdownMenuItem(value: p.id, child: Text('${p.name} (${p.skuCode})')))
-                  .toList(),
-              onChanged: (v) => setState(() => _adrProductId = v),
             ),
-            const SizedBox(height: 10),
           ],
+          const SizedBox(height: 10),
           Row(
             children: [
               Expanded(
@@ -343,13 +393,17 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
                   isExpanded: true,
                   initialValue: _adrSeverity,
                   decoration: const InputDecoration(
-                    labelText: 'How serious is the reaction?',
+                    labelText: 'Severity',
                     isDense: true,
                   ),
                   items: const [
                     DropdownMenuItem(value: 'Mild', child: Text('Mild')),
                     DropdownMenuItem(value: 'Moderate', child: Text('Moderate')),
-                    DropdownMenuItem(value: 'Severe', child: Text('Severe (Urgent Review)')),
+                    DropdownMenuItem(value: 'Severe', child: Text('Severe')),
+                    DropdownMenuItem(
+                      value: 'Life-Threatening',
+                      child: Text('Life-Threatening'),
+                    ),
                   ],
                   onChanged: (v) {
                     if (v != null) setState(() => _adrSeverity = v);
@@ -360,23 +414,51 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
               Expanded(
                 child: DropdownButtonFormField<String>(
                   isExpanded: true,
-                  initialValue: _adrAgeGroup,
+                  initialValue: _cohorts.containsKey(_adrAgeGroup) ? _adrAgeGroup : 'adult_18_64',
                   decoration: const InputDecoration(
-                    labelText: 'Patient Age Group',
+                    labelText: 'Patient Cohort',
                     isDense: true,
                   ),
-                  items: const [
-                    DropdownMenuItem(value: 'pediatric_0_12', child: Text('Child (0-12 yrs)')),
-                    DropdownMenuItem(value: 'adult_18_64', child: Text('Adult (18-64 yrs)')),
-                    DropdownMenuItem(value: 'geriatric_65_plus', child: Text('Senior (65+ yrs)')),
-                    DropdownMenuItem(value: 'pregnancy', child: Text('Pregnant')),
-                  ],
+                  items: _cohorts.entries
+                      .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
+                      .toList(),
                   onChanged: (v) {
                     if (v != null) setState(() => _adrAgeGroup = v);
                   },
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 10),
+          const Text(
+            'Common Side-Effect Quick-Add',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: PharmaLeadColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: _commonSideEffects
+                .map(
+                  (se) => ActionChip(
+                    label: Text('+ $se', style: const TextStyle(fontSize: 11)),
+                    onPressed: () {
+                      final cur = _symptomsCtrl.text.trim();
+                      setState(() {
+                        if (cur.isEmpty) {
+                          _symptomsCtrl.text = se;
+                        } else if (!cur.contains(se)) {
+                          _symptomsCtrl.text = '$cur, $se';
+                        }
+                      });
+                    },
+                  ),
+                )
+                .toList(),
           ),
           const SizedBox(height: 10),
           TextField(
@@ -445,6 +527,21 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
             ),
             const SizedBox(height: 10),
           ],
+          DropdownButtonFormField<String>(
+            isExpanded: true,
+            initialValue: _mslCategory,
+            decoration: const InputDecoration(
+              labelText: 'Medical Question Category',
+              isDense: true,
+            ),
+            items: _mslCategories
+                .map((cat) => DropdownMenuItem(value: cat, child: Text(cat)))
+                .toList(),
+            onChanged: (v) {
+              if (v != null) setState(() => _mslCategory = v);
+            },
+          ),
+          const SizedBox(height: 10),
           TextField(
             controller: _mslQuestionCtrl,
             maxLines: 2,

@@ -16,7 +16,44 @@ class PipelineManagerView extends ConsumerStatefulWidget {
 
 class _PipelineManagerViewState extends ConsumerState<PipelineManagerView> {
   String _search = '';
+  String _trackFilter = 'All';
   String _priorityFilter = 'All';
+  String _stageFilter = 'All';
+  String? _bannerMsg;
+
+  static const _stageOptions = <String>[
+    'All',
+    'Discovery_Meeting',
+    'Sample_Or_Scheme_Eval',
+    'Negotiation',
+    'Closed_Won',
+    'Closed_Lost',
+  ];
+
+  static const _cityHubs = <String, (double, double)>{
+    'Bengaluru Central': (12.9716, 77.5946),
+    'Bengaluru West': (12.9784, 77.5521),
+    'Mumbai Metro': (19.0760, 72.8777),
+    'Pune': (18.5204, 73.8567),
+    'Delhi NCR': (28.6139, 77.2090),
+    'Chennai': (13.0827, 80.2707),
+    'Hyderabad': (17.3850, 78.4867),
+    'Ahmedabad': (23.0225, 72.5714),
+    'Kolkata': (22.5726, 88.3639),
+    'Jaipur': (26.9124, 75.7873),
+  };
+
+  static const _specialties = <String>[
+    'Cardiology',
+    'Oncology',
+    'Endocrinology',
+    'Neurology',
+    'General_Medicine',
+    'Pediatrics',
+    'Pulmonology',
+    'OTC_Retail',
+    'Retail_Pharmacy',
+  ];
 
   void _openLeadDetailSheet(LeadItem lead) {
     showModalBottomSheet(
@@ -27,35 +64,263 @@ class _PipelineManagerViewState extends ConsumerState<PipelineManagerView> {
     );
   }
 
+  Future<void> _showQuickAddLeadDialog() async {
+    final nameCtrl = TextEditingController();
+    final orgCtrl = TextEditingController();
+    final phoneCtrl = TextEditingController();
+    final emailCtrl = TextEditingController();
+    String track = 'Rx';
+    String specialty = 'Cardiology';
+    String hub = 'Bengaluru Central';
+    String? dialogError;
+    bool saving = false;
+
+    final created = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Quick Add Lead'),
+          content: SingleChildScrollView(
+            child: SizedBox(
+              width: 400,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Doctor / Pharmacy Contact Name *',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          isExpanded: true,
+                          initialValue: track,
+                          decoration: const InputDecoration(
+                            labelText: 'Track *',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          items: const [
+                            DropdownMenuItem(value: 'Rx', child: Text('Rx (Clinical)')),
+                            DropdownMenuItem(value: 'OTC', child: Text('OTC (Retail Trade)')),
+                          ],
+                          onChanged: (v) {
+                            if (v == null) return;
+                            setDialogState(() {
+                              track = v;
+                              if (track == 'OTC' && specialty == 'Cardiology') {
+                                specialty = 'Retail_Pharmacy';
+                              }
+                            });
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          isExpanded: true,
+                          initialValue: specialty,
+                          decoration: const InputDecoration(
+                            labelText: 'Specialty *',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          items: _specialties
+                              .map((sp) => DropdownMenuItem(
+                                    value: sp,
+                                    child: Text(sp.replaceAll('_', ' ')),
+                                  ))
+                              .toList(),
+                          onChanged: (v) {
+                            if (v != null) setDialogState(() => specialty = v);
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    initialValue: hub,
+                    decoration: const InputDecoration(
+                      labelText: 'City Hub (Auto GPS) *',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: _cityHubs.entries
+                        .map((e) => DropdownMenuItem(
+                              value: e.key,
+                              child: Text('${e.key} (${e.value.$1.toStringAsFixed(2)}, ${e.value.$2.toStringAsFixed(2)})'),
+                            ))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setDialogState(() => hub = v);
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: orgCtrl,
+                    decoration: InputDecoration(
+                      labelText: track == 'Rx' ? 'Hospital / Clinic Name *' : 'Pharmacy / Distributor Name *',
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: phoneCtrl,
+                          keyboardType: TextInputType.phone,
+                          decoration: const InputDecoration(
+                            labelText: 'Phone',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: emailCtrl,
+                          keyboardType: TextInputType.emailAddress,
+                          decoration: const InputDecoration(
+                            labelText: 'Email',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (dialogError != null) ...[
+                    const SizedBox(height: 10),
+                    Text(dialogError!, style: const TextStyle(color: Color(0xFFFB7185), fontSize: 12)),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final fullName = nameCtrl.text.trim();
+                      final orgName = orgCtrl.text.trim();
+                      if (fullName.isEmpty || orgName.isEmpty) {
+                        setDialogState(
+                          () => dialogError = 'Contact name and Hospital/Pharmacy are required.',
+                        );
+                        return;
+                      }
+                      final coords = _cityHubs[hub]!;
+                      final cityToken = hub.split(' ').first;
+                      setDialogState(() {
+                        saving = true;
+                        dialogError = null;
+                      });
+                      try {
+                        await ref.read(institutionAppProvider.notifier).quickIngestLead({
+                          'full_name': fullName,
+                          'organization_name': orgName,
+                          'organization_type': track == 'Rx' ? 'Hospital' : 'Pharmacy',
+                          'track_type': track,
+                          'specialty': specialty,
+                          'city': cityToken,
+                          'city_zone': hub,
+                          'lat': coords.$1,
+                          'lng': coords.$2,
+                          if (phoneCtrl.text.trim().isNotEmpty) 'phone': phoneCtrl.text.trim(),
+                          if (emailCtrl.text.trim().isNotEmpty) 'email': emailCtrl.text.trim(),
+                          'source': 'Manager_Quick_Add',
+                          'consent_verified': true,
+                        });
+                        if (ctx.mounted) Navigator.of(ctx).pop(fullName);
+                      } catch (e) {
+                        setDialogState(() {
+                          saving = false;
+                          dialogError = 'Lead ingest failed: $e';
+                        });
+                      }
+                    },
+              icon: const Icon(Icons.add_circle_outline, size: 18),
+              label: Text(saving ? 'Saving...' : 'Ingest & Score'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    nameCtrl.dispose();
+    orgCtrl.dispose();
+    phoneCtrl.dispose();
+    emailCtrl.dispose();
+
+    if (created != null && mounted) {
+      setState(() => _bannerMsg = 'Ingested & AI-scored lead "$created" ($hub).');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(institutionAppProvider);
-    final filtered = state.managerFilteredLeads.where((l) {
+    final filtered = state.leads.where((l) {
       final matchesSearch = _search.isEmpty ||
           l.fullName.toLowerCase().contains(_search.toLowerCase()) ||
           l.organizationName.toLowerCase().contains(_search.toLowerCase()) ||
           l.cityZone.toLowerCase().contains(_search.toLowerCase());
+      final matchesTrack = _trackFilter == 'All' || l.trackType == _trackFilter;
       final matchesPrio = _priorityFilter == 'All' || l.priority == _priorityFilter;
-      return matchesSearch && matchesPrio;
+      final matchesStage = _stageFilter == 'All' || l.stage == _stageFilter;
+      return matchesSearch && matchesTrack && matchesPrio && matchesStage;
     }).toList();
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        const Padding(
-          padding: EdgeInsets.only(bottom: 12),
-          child: Text(
-            'Filter hospital and retail leads by priority, inspect AI score reasons, or reassign leads between sales reps.',
-            style: TextStyle(fontSize: 12, color: PharmaLeadColors.textSecondary),
+        SectionHeader(
+          icon: Icons.filter_alt_outlined,
+          title: 'Leads & Dual-Track Pipeline (${filtered.length})',
+          subtitle:
+              'Filter hospital and retail leads by track, priority, or stage, inspect AI score reasons, or quick-add a lead.',
+          accentColor: PharmaLeadColors.clinicalTealBright,
+          trailing: FilledButton.icon(
+            onPressed: _showQuickAddLeadDialog,
+            icon: const Icon(Icons.person_add_alt_1, size: 18),
+            label: const Text('+ Quick Add Lead'),
           ),
         ),
+        if (_bannerMsg != null) ...[
+          const SizedBox(height: 10),
+          GlassCard(
+            padding: const EdgeInsets.all(12),
+            borderColor: PharmaLeadColors.clinicalTeal.withValues(alpha: 0.55),
+            child: Text(
+              _bannerMsg!,
+              style: const TextStyle(color: PharmaLeadColors.clinicalTealBright, fontSize: 12),
+            ),
+          ),
+        ],
+        const SizedBox(height: 12),
         Wrap(
-          spacing: 12,
-          runSpacing: 12,
+          spacing: 10,
+          runSpacing: 10,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             SizedBox(
-              width: 340,
+              width: 260,
               child: TextField(
                 onChanged: (v) => setState(() => _search = v),
                 decoration: const InputDecoration(
@@ -66,15 +331,57 @@ class _PipelineManagerViewState extends ConsumerState<PipelineManagerView> {
                 ),
               ),
             ),
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'All', label: Text('All')),
-                ButtonSegment(value: 'Hot', label: Text('Hot')),
-                ButtonSegment(value: 'Warm', label: Text('Warm')),
-                ButtonSegment(value: 'Cold', label: Text('Cold')),
-              ],
-              selected: {_priorityFilter},
-              onSelectionChanged: (s) => setState(() => _priorityFilter = s.first),
+            SizedBox(
+              width: 150,
+              child: DropdownButtonFormField<String>(
+                isExpanded: true,
+                initialValue: _trackFilter,
+                decoration: const InputDecoration(labelText: 'Track', isDense: true),
+                items: const [
+                  DropdownMenuItem(value: 'All', child: Text('All Tracks')),
+                  DropdownMenuItem(value: 'Rx', child: Text('Rx (Clinical)')),
+                  DropdownMenuItem(value: 'OTC', child: Text('OTC (Trade)')),
+                ],
+                onChanged: (v) {
+                  if (v != null) setState(() => _trackFilter = v);
+                },
+              ),
+            ),
+            SizedBox(
+              width: 150,
+              child: DropdownButtonFormField<String>(
+                isExpanded: true,
+                initialValue: _priorityFilter,
+                decoration: const InputDecoration(labelText: 'Priority', isDense: true),
+                items: const [
+                  DropdownMenuItem(value: 'All', child: Text('All Priority')),
+                  DropdownMenuItem(value: 'Hot', child: Text('Hot')),
+                  DropdownMenuItem(value: 'Warm', child: Text('Warm')),
+                  DropdownMenuItem(value: 'Cold', child: Text('Cold')),
+                ],
+                onChanged: (v) {
+                  if (v != null) setState(() => _priorityFilter = v);
+                },
+              ),
+            ),
+            SizedBox(
+              width: 205,
+              child: DropdownButtonFormField<String>(
+                isExpanded: true,
+                initialValue: _stageFilter,
+                decoration: const InputDecoration(labelText: 'Lifecycle Stage', isDense: true),
+                items: _stageOptions
+                    .map(
+                      (st) => DropdownMenuItem(
+                        value: st,
+                        child: Text(st == 'All' ? 'All Stages' : st.replaceAll('_', ' ')),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setState(() => _stageFilter = v);
+                },
+              ),
             ),
           ],
         ),

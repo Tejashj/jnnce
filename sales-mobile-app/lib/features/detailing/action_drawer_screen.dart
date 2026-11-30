@@ -22,6 +22,8 @@ class ActionDrawerScreen extends ConsumerStatefulWidget {
 class _ActionDrawerScreenState extends ConsumerState<ActionDrawerScreen> {
   final FlutterTts _tts = FlutterTts();
   String _selectedObjLang = 'en';
+  String _selectedObjTopic = 'Efficacy vs Standard of Care';
+  String? _selectedRxProductId;
   int _ytdSamplesUsed = 0;
   int _requestedPacks = 2;
   final int _patientCourses = 1;
@@ -33,6 +35,16 @@ class _ActionDrawerScreenState extends ConsumerState<ActionDrawerScreen> {
   Map<String, dynamic>? _liveCopilotBrief;
   final Map<String, String> _liveObjections = {};
   bool _usingLiveCopilot = false;
+
+  static const _objectionTopics = <String>[
+    'Price / Margin',
+    'Efficacy vs Standard of Care',
+    'Side-Effect Profile',
+    'Elderly / Renal Safety',
+  ];
+
+  static const _samplePackOptions = <int>[1, 2, 4, 6, 12];
+  static const _followUpOffsets = <String>['Tomorrow', 'In 3 Days', 'Next Week'];
 
   @override
   void initState() {
@@ -62,14 +74,16 @@ class _ActionDrawerScreenState extends ConsumerState<ActionDrawerScreen> {
     } catch (_) {}
   }
 
-  Future<void> _loadLiveCopilotBriefings() async {
+  Future<void> _loadLiveCopilotBriefings({String? productIdOverride}) async {
     final apiClient = ref.read(apiClientProvider);
     final products = ref
         .read(repAppProvider)
         .products
         .where((p) => p.trackType == widget.lead.trackType)
         .toList();
-    final productId = products.isNotEmpty ? products.first.id : null;
+    final productId = productIdOverride ??
+        _selectedRxProductId ??
+        (products.isNotEmpty ? products.first.id : null);
 
     try {
       final brief = await apiClient.fetchCopilotBriefing(
@@ -86,6 +100,7 @@ class _ActionDrawerScreenState extends ConsumerState<ActionDrawerScreen> {
         leadName: widget.lead.fullName,
         specialty: widget.lead.specialty,
         mode: 'objection',
+        objection: _selectedObjTopic,
         language: 'en',
       );
       final objKn = await apiClient.fetchCopilotBriefing(
@@ -94,6 +109,7 @@ class _ActionDrawerScreenState extends ConsumerState<ActionDrawerScreen> {
         leadName: widget.lead.fullName,
         specialty: widget.lead.specialty,
         mode: 'objection',
+        objection: _selectedObjTopic,
         language: 'kn',
       );
       final objHi = await apiClient.fetchCopilotBriefing(
@@ -102,6 +118,7 @@ class _ActionDrawerScreenState extends ConsumerState<ActionDrawerScreen> {
         leadName: widget.lead.fullName,
         specialty: widget.lead.specialty,
         mode: 'objection',
+        objection: _selectedObjTopic,
         language: 'hi',
       );
 
@@ -114,6 +131,18 @@ class _ActionDrawerScreenState extends ConsumerState<ActionDrawerScreen> {
         _usingLiveCopilot = true;
       });
     } catch (_) {}
+  }
+
+  Future<void> _logQuickFollowUp(String timeframe, ProductItem? product) async {
+    final msg = await ref.read(repAppProvider.notifier).submitOrQueueVoiceDebrief(
+          leadId: widget.lead.id,
+          productId: product?.id,
+          transcript: 'Scheduled follow-up call $timeframe (${_selectedObjTopic}).',
+          language: _selectedObjLang,
+        );
+    if (mounted) {
+      setState(() => _statusNote = 'Follow-up ($timeframe): $msg');
+    }
   }
 
   Future<void> _play15sAudioBrief(ProductItem product) async {
@@ -226,9 +255,13 @@ class _ActionDrawerScreenState extends ConsumerState<ActionDrawerScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(repAppProvider);
     final products = state.products.where((p) => p.trackType == widget.lead.trackType).toList();
-    final activeProduct = products.isNotEmpty
-        ? products.first
-        : (state.products.isNotEmpty ? state.products.first : null);
+    final activeProduct = (_selectedRxProductId != null &&
+            products.any((p) => p.id == _selectedRxProductId))
+        ? products.firstWhere((p) => p.id == _selectedRxProductId)
+        : (products.isNotEmpty
+            ? products.first
+            : (state.products.isNotEmpty ? state.products.first : null));
+    final remainingLimit = (12 - _ytdSamplesUsed).clamp(0, 12);
 
     final otcCalc = calculateOtcTradeSlab(
       mrpInr: activeProduct?.mrpInr ?? 135.0,
@@ -367,6 +400,23 @@ class _ActionDrawerScreenState extends ConsumerState<ActionDrawerScreen> {
                     ),
                   ),
                   const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    initialValue: _selectedObjTopic,
+                    decoration: const InputDecoration(
+                      labelText: 'Objection Topic',
+                      isDense: true,
+                    ),
+                    items: _objectionTopics
+                        .map((top) => DropdownMenuItem(value: top, child: Text(top)))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v == null) return;
+                      setState(() => _selectedObjTopic = v);
+                      _loadLiveCopilotBriefings(productIdOverride: activeProduct.id);
+                    },
+                  ),
+                  const SizedBox(height: 10),
                   SegmentedButton<String>(
                     segments: const [
                       ButtonSegment(value: 'en', label: Text('English')),
@@ -398,7 +448,7 @@ class _ActionDrawerScreenState extends ConsumerState<ActionDrawerScreen> {
                         ),
                       ),
                       Text(
-                        '$_ytdSamplesUsed / 12 Packs Used This Year',
+                        '$_ytdSamplesUsed / 12 Used ($remainingLimit left)',
                         style: PharmaLeadTheme.numericStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
@@ -418,11 +468,54 @@ class _ActionDrawerScreenState extends ConsumerState<ActionDrawerScreen> {
                         : PharmaLeadColors.clinicalTeal,
                   ),
                   const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    initialValue: activeProduct.id,
+                    decoration: const InputDecoration(
+                      labelText: 'Sample Medicine (Rx)',
+                      isDense: true,
+                    ),
+                    items: (products.isNotEmpty ? products : [activeProduct])
+                        .map(
+                          (p) => DropdownMenuItem(
+                            value: p.id,
+                            child: Text('${p.name} (${p.skuCode})'),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (v) {
+                      if (v == null) return;
+                      setState(() => _selectedRxProductId = v);
+                      _loadLiveCopilotBriefings(productIdOverride: v);
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    'Quick Pack Select · Remaining annual limit: $remainingLimit pack(s)',
+                    style: const TextStyle(fontSize: 11, color: PharmaLeadColors.textSecondary),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: _samplePackOptions
+                        .map(
+                          (packs) => ChoiceChip(
+                            label: Text('$packs pack${packs == 1 ? '' : 's'}'),
+                            selected: _requestedPacks == packs,
+                            onSelected: packs <= remainingLimit || remainingLimit == 0
+                                ? (_) => setState(() => _requestedPacks = packs)
+                                : null,
+                          ),
+                        )
+                        .toList(),
+                  ),
+                  const SizedBox(height: 10),
                   Row(
                     children: [
                       Expanded(
                         child: Text(
-                          'Packs: $_requestedPacks (Courses: $_patientCourses)',
+                          'Selected: $_requestedPacks pack(s) (Courses: $_patientCourses)',
                           style: PharmaLeadTheme.numericStyle(fontSize: 13, fontWeight: FontWeight.w600),
                         ),
                       ),
@@ -444,6 +537,36 @@ class _ActionDrawerScreenState extends ConsumerState<ActionDrawerScreen> {
                       onPressed: () => _handleDispatchSample(activeProduct),
                       child: const Text('Log Compliant Sample Dispatch'),
                     ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            GlassCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    '1-CLICK FOLLOW-UP REMINDER',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: PharmaLeadColors.clinicalTealBright,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: _followUpOffsets
+                        .map(
+                          (when) => ActionChip(
+                            avatar: const Icon(Icons.schedule, size: 15),
+                            label: Text(when),
+                            onPressed: () => _logQuickFollowUp(when, activeProduct),
+                          ),
+                        )
+                        .toList(),
                   ),
                 ],
               ),

@@ -7,8 +7,42 @@ import '../../theme/pharmalead_theme.dart';
 import '../../theme/pharmalead_widgets.dart';
 import '../detailing/action_drawer_screen.dart';
 
-class TerritoryScreen extends ConsumerWidget {
+class TerritoryScreen extends ConsumerStatefulWidget {
   const TerritoryScreen({super.key});
+
+  @override
+  ConsumerState<TerritoryScreen> createState() => _TerritoryScreenState();
+}
+
+class _TerritoryScreenState extends ConsumerState<TerritoryScreen> {
+  String _trackFilter = 'All';
+  String _priorityFilter = 'All';
+  String? _quickAddBanner;
+
+  static const _cityHubs = <String, (double, double)>{
+    'Bengaluru Central': (12.9716, 77.5946),
+    'Bengaluru West': (12.9784, 77.5521),
+    'Mumbai Metro': (19.0760, 72.8777),
+    'Pune': (18.5204, 73.8567),
+    'Delhi NCR': (28.6139, 77.2090),
+    'Chennai': (13.0827, 80.2707),
+    'Hyderabad': (17.3850, 78.4867),
+    'Ahmedabad': (23.0225, 72.5714),
+    'Kolkata': (22.5726, 88.3639),
+    'Jaipur': (26.9124, 75.7873),
+  };
+
+  static const _specialties = <String>[
+    'Cardiology',
+    'Oncology',
+    'Endocrinology',
+    'Neurology',
+    'General_Medicine',
+    'Pediatrics',
+    'Pulmonology',
+    'OTC_Retail',
+    'Retail_Pharmacy',
+  ];
 
   String _formatSlaCountdown(LeadItem lead) {
     if (lead.slaBreached) return 'SLA BREACHED';
@@ -24,11 +58,206 @@ class TerritoryScreen extends ConsumerWidget {
     return '${mins}m left';
   }
 
+  Future<void> _openQuickAddLeadSheet(RepAppState state, RepAppNotifier notifier) async {
+    final nameCtrl = TextEditingController();
+    final orgCtrl = TextEditingController();
+    final phoneCtrl = TextEditingController();
+    final emailCtrl = TextEditingController();
+    String track = state.activeRole.trackType;
+    String specialty = track == 'OTC' ? 'Retail_Pharmacy' : 'Cardiology';
+    String hub = _cityHubs.keys.contains(state.repTerritory)
+        ? state.repTerritory
+        : 'Bengaluru Central';
+    String? sheetError;
+    bool saving = false;
+
+    final resultMsg = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: PharmaLeadColors.surfaceModal,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Padding(
+          padding: EdgeInsets.only(
+            left: 16,
+            right: 16,
+            top: 16,
+            bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SectionHeader(
+                  icon: Icons.person_add_alt_1,
+                  title: 'Quick Add Field Lead',
+                  subtitle: 'Syncs directly or queues offline in SQLite if signal drops.',
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Doctor / Pharmacy Contact Name *',
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        isExpanded: true,
+                        initialValue: track,
+                        decoration: const InputDecoration(labelText: 'Track *', isDense: true),
+                        items: const [
+                          DropdownMenuItem(value: 'Rx', child: Text('Rx (Clinical)')),
+                          DropdownMenuItem(value: 'OTC', child: Text('OTC (Trade)')),
+                        ],
+                        onChanged: (v) {
+                          if (v == null) return;
+                          setSheetState(() {
+                            track = v;
+                            if (track == 'OTC' && specialty == 'Cardiology') {
+                              specialty = 'Retail_Pharmacy';
+                            }
+                          });
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        isExpanded: true,
+                        initialValue: specialty,
+                        decoration: const InputDecoration(labelText: 'Specialty *', isDense: true),
+                        items: _specialties
+                            .map((s) => DropdownMenuItem(
+                                  value: s,
+                                  child: Text(s.replaceAll('_', ' ')),
+                                ))
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) setSheetState(() => specialty = v);
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  isExpanded: true,
+                  initialValue: hub,
+                  decoration: InputDecoration(
+                    labelText: 'City Hub (Auto GPS)',
+                    helperText:
+                        'GPS: ${_cityHubs[hub]!.$1.toStringAsFixed(4)}, ${_cityHubs[hub]!.$2.toStringAsFixed(4)}',
+                    isDense: true,
+                  ),
+                  items: _cityHubs.keys
+                      .map((h) => DropdownMenuItem(value: h, child: Text(h)))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setSheetState(() => hub = v);
+                  },
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: orgCtrl,
+                  decoration: InputDecoration(
+                    labelText:
+                        track == 'Rx' ? 'Hospital / Clinic Name *' : 'Pharmacy / Distributor Name *',
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: phoneCtrl,
+                        keyboardType: TextInputType.phone,
+                        decoration: const InputDecoration(labelText: 'Phone', isDense: true),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: emailCtrl,
+                        keyboardType: TextInputType.emailAddress,
+                        decoration: const InputDecoration(labelText: 'Email', isDense: true),
+                      ),
+                    ),
+                  ],
+                ),
+                if (sheetError != null) ...[
+                  const SizedBox(height: 8),
+                  Text(sheetError!, style: const TextStyle(color: PharmaLeadColors.hotCritical, fontSize: 12)),
+                ],
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: saving
+                        ? null
+                        : () async {
+                            final fullName = nameCtrl.text.trim();
+                            final orgName = orgCtrl.text.trim();
+                            if (fullName.isEmpty || orgName.isEmpty) {
+                              setSheetState(
+                                () => sheetError = 'Contact name and Hospital/Pharmacy are required.',
+                              );
+                              return;
+                            }
+                            final coords = _cityHubs[hub]!;
+                            setSheetState(() {
+                              saving = true;
+                              sheetError = null;
+                            });
+                            final msg = await notifier.submitOrQueueLead({
+                              'full_name': fullName,
+                              'organization_name': orgName,
+                              'organization_type': track == 'Rx' ? 'Hospital' : 'Pharmacy',
+                              'track_type': track,
+                              'specialty': specialty,
+                              'city': hub.split(' ').first,
+                              'city_zone': hub,
+                              'lat': coords.$1,
+                              'lng': coords.$2,
+                              if (phoneCtrl.text.trim().isNotEmpty) 'phone': phoneCtrl.text.trim(),
+                              if (emailCtrl.text.trim().isNotEmpty) 'email': emailCtrl.text.trim(),
+                              'source': 'Mobile_Quick_Add',
+                              'consent_verified': true,
+                            });
+                            if (ctx.mounted) Navigator.of(ctx).pop(msg);
+                          },
+                    icon: const Icon(Icons.check_circle_outline),
+                    label: Text(saving ? 'Saving...' : 'Save Field Lead'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    nameCtrl.dispose();
+    orgCtrl.dispose();
+    phoneCtrl.dispose();
+    emailCtrl.dispose();
+
+    if (resultMsg != null && mounted) {
+      setState(() => _quickAddBanner = resultMsg);
+    }
+  }
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final state = ref.watch(repAppProvider);
     final notifier = ref.read(repAppProvider.notifier);
-    final leads = state.roleLeads;
+    final baseLeads = _trackFilter == 'All' ? state.leads : state.leads.where((l) => l.trackType == _trackFilter).toList();
+    final leads = baseLeads.where((l) => _priorityFilter == 'All' || l.priority == _priorityFilter).toList()
+      ..sort((a, b) => b.mlScore.compareTo(a.mlScore));
     final nearbyStockouts = state.nearbyStockouts2km;
 
     return RefreshIndicator(
@@ -37,6 +266,16 @@ class TerritoryScreen extends ConsumerWidget {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          if (_quickAddBanner != null)
+            GlassCard(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(12),
+              borderColor: PharmaLeadColors.clinicalTeal.withValues(alpha: 0.6),
+              child: Text(
+                _quickAddBanner!,
+                style: const TextStyle(color: PharmaLeadColors.clinicalTealBright, fontSize: 12),
+              ),
+            ),
           Wrap(
             spacing: 10,
             runSpacing: 10,
@@ -85,35 +324,70 @@ class TerritoryScreen extends ConsumerWidget {
                   title: 'My Territory & Check-In',
                   subtitle: state.repTerritory.isNotEmpty
                       ? 'Showing your assigned leads in ${state.repTerritory}.'
-                      : 'Switch between doctor visits (Rx) and pharmacy visits (OTC).',
-                  trailing: TextButton.icon(
+                      : 'Filter doctor visits (Rx) and pharmacy visits (OTC).',
+                  trailing: FilledButton.icon(
+                    onPressed: () => _openQuickAddLeadSheet(state, notifier),
+                    icon: const Icon(Icons.add, size: 16),
+                    label: const Text('+ Quick Add Lead'),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        isExpanded: true,
+                        initialValue: _trackFilter,
+                        decoration: const InputDecoration(labelText: 'Track', isDense: true),
+                        items: const [
+                          DropdownMenuItem(value: 'All', child: Text('All Tracks')),
+                          DropdownMenuItem(value: 'Rx', child: Text('Rx (Clinical MR)')),
+                          DropdownMenuItem(value: 'OTC', child: Text('OTC (Retail Trade)')),
+                        ],
+                        onChanged: (v) {
+                          if (v == null) return;
+                          setState(() => _trackFilter = v);
+                          if (v == 'Rx') {
+                            notifier.switchRole(RepRoleProfile.mrRx);
+                          } else if (v == 'OTC') {
+                            notifier.switchRole(RepRoleProfile.tradeOtc);
+                          }
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        isExpanded: true,
+                        initialValue: _priorityFilter,
+                        decoration: const InputDecoration(labelText: 'Priority', isDense: true),
+                        items: const [
+                          DropdownMenuItem(value: 'All', child: Text('All Priority')),
+                          DropdownMenuItem(value: 'Hot', child: Text('Hot')),
+                          DropdownMenuItem(value: 'Warm', child: Text('Warm')),
+                          DropdownMenuItem(value: 'Cold', child: Text('Cold')),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) setState(() => _priorityFilter = v);
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
                     onPressed: notifier.refreshGpsCoordinates,
                     icon: const Icon(Icons.refresh, size: 14),
                     label: Text(
-                      '${state.currentLat.toStringAsFixed(2)}, ${state.currentLng.toStringAsFixed(2)}',
+                      'GPS: ${state.currentLat.toStringAsFixed(2)}, ${state.currentLng.toStringAsFixed(2)}',
                       style: PharmaLeadTheme.numericStyle(
                         fontSize: 11,
                         color: PharmaLeadColors.clinicalTealBright,
                       ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                SegmentedButton<RepRoleProfile>(
-                  segments: const [
-                    ButtonSegment(
-                      value: RepRoleProfile.mrRx,
-                      label: Text('Clinical MR (Rx)'),
-                      icon: Icon(Icons.medical_services_outlined, size: 18),
-                    ),
-                    ButtonSegment(
-                      value: RepRoleProfile.tradeOtc,
-                      label: Text('Trade Rep (OTC)'),
-                      icon: Icon(Icons.storefront_outlined, size: 18),
-                    ),
-                  ],
-                  selected: {state.activeRole},
-                  onSelectionChanged: (sel) => notifier.switchRole(sel.first),
                 ),
               ],
             ),

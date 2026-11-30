@@ -272,6 +272,11 @@ class InstitutionApiClient {
     return Map<String, dynamic>.from(resp.data as Map);
   }
 
+  Future<Map<String, dynamic>> ingestLead(Map<String, dynamic> payload) async {
+    final resp = await _dio.post('/api/leads/ingest', data: payload);
+    return Map<String, dynamic>.from(resp.data as Map);
+  }
+
   Future<Map<String, dynamic>> recommendForJunior({
     required String juniorHospital,
     required String specialty,

@@ -473,6 +473,30 @@ class RepAppNotifier extends StateNotifier<RepAppState> {
     }
   }
 
+  Future<String> submitOrQueueLead(Map<String, dynamic> payload) async {
+    try {
+      await _api.ingestLead(payload);
+      await refreshData();
+      return 'Lead "${payload['full_name']}" created & routed!';
+    } catch (_) {
+      await _db.enqueueAction('lead_ingest', payload);
+      final pending = await _db.getPendingActions();
+      state = state.copyWith(pendingSyncCount: pending.length, isOnline: false);
+      return 'Offline: Lead "${payload['full_name']}" saved to SQLite queue (${pending.length} pending).';
+    }
+  }
+
+  Future<void> updateLeadStageOrQueue(String leadId, String stage) async {
+    try {
+      await _api.updateLeadStage(leadId, stage);
+      await refreshData();
+    } catch (_) {
+      await _db.enqueueAction('stage_update', {'lead_id': leadId, 'stage': stage});
+      final pending = await _db.getPendingActions();
+      state = state.copyWith(pendingSyncCount: pending.length, isOnline: false);
+    }
+  }
+
   Future<int> syncPendingQueue() async {
     if (state.isSyncing) return 0;
     state = state.copyWith(isSyncing: true);
@@ -504,6 +528,13 @@ class RepAppNotifier extends StateNotifier<RepAppState> {
             entryType: item.payload['entry_type'] as String,
             quantityPacks: item.payload['quantity_packs'] as int,
             patientCourseEquiv: (item.payload['patient_course_equiv'] as int?) ?? 1,
+          );
+        } else if (item.actionType == 'lead_ingest') {
+          await _api.ingestLead(item.payload);
+        } else if (item.actionType == 'stage_update') {
+          await _api.updateLeadStage(
+            item.payload['lead_id'] as String,
+            item.payload['stage'] as String,
           );
         }
         if (item.localId != null) {

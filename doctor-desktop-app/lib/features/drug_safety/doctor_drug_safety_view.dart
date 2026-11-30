@@ -15,37 +15,54 @@ class DoctorDrugSafetyView extends ConsumerStatefulWidget {
 
 class _DoctorDrugSafetyViewState extends ConsumerState<DoctorDrugSafetyView> {
   final TextEditingController _searchCtrl = TextEditingController();
-  final TextEditingController _customMedCtrl = TextEditingController();
+  final TextEditingController _pickerFilterCtrl = TextEditingController();
   String _trackFilter = 'All';
 
-  final List<String> _interactionMeds = [];
+  String? _medA;
+  String? _medB;
+  String? _medC;
   String _interactionAgeGroup = 'adult_18_64';
   bool _interactionPregnant = false;
   final Set<String> _interactionComorbidities = {};
   Map<String, dynamic>? _interactionResult;
   bool _checkingInteraction = false;
 
+  static const _baselineDdiDrugs = <String>[
+    'Warfarin 5mg',
+    'Aspirin 75mg',
+    'Clopidogrel 75mg',
+    'Metformin 500mg',
+    'Ibuprofen 400mg',
+    'Atorvastatin 20mg',
+    'Amlodipine 5mg',
+    'Ciprofloxacin 500mg',
+  ];
+
   static const _ageLabels = <String, String>{
     'pediatric_0_12': 'Child (0-12 yrs)',
     'adolescent_13_17': 'Teen (13-17 yrs)',
     'adult_18_64': 'Adult (18-64 yrs)',
     'geriatric_65_plus': 'Senior (65+ yrs)',
-    'pregnancy': 'Pregnancy',
   };
 
   @override
   void dispose() {
     _searchCtrl.dispose();
-    _customMedCtrl.dispose();
+    _pickerFilterCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _runMultiDrugCheck() async {
-    if (_interactionMeds.isEmpty) return;
+    final meds = <String>[
+      if (_medA != null && _medA!.isNotEmpty) _medA!,
+      if (_medB != null && _medB!.isNotEmpty) _medB!,
+      if (_medC != null && _medC!.isNotEmpty) _medC!,
+    ];
+    if (meds.isEmpty) return;
     setState(() => _checkingInteraction = true);
     try {
       final res = await ref.read(doctorAppProvider.notifier).checkInteractions(
-            medicines: _interactionMeds,
+            medicines: meds,
             ageGroup: _interactionAgeGroup,
             isPregnant: _interactionPregnant,
             comorbidities: _interactionComorbidities.toList(),
@@ -244,170 +261,215 @@ class _DoctorDrugSafetyViewState extends ConsumerState<DoctorDrugSafetyView> {
             borderColor: ddCritical
                 ? PharmaLeadColors.hotCritical.withValues(alpha: 0.65)
                 : PharmaLeadColors.infoSky.withValues(alpha: 0.45),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const SectionHeader(
-                  icon: Icons.compare_arrows_outlined,
-                  title: 'Check Multiple Medicines Together',
-                  subtitle:
-                      'Pick hospital medicines or type any drug the patient already takes to check for clashes and duplicate ingredients.',
-                  accentColor: PharmaLeadColors.infoSky,
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+            child: Builder(
+              builder: (context) {
+                final allMeds = <String>{
+                  ...state.products.map((p) => p.name),
+                  ..._baselineDdiDrugs,
+                }.toList();
+                final pickerQ = _pickerFilterCtrl.text.trim().toLowerCase();
+                final matchingMeds = pickerQ.isEmpty
+                    ? allMeds
+                    : allMeds.where((m) => m.toLowerCase().contains(pickerQ)).toList();
+
+                final medAValue = matchingMeds.contains(_medA)
+                    ? _medA
+                    : (matchingMeds.isNotEmpty ? matchingMeds.first : null);
+                final medBValue = matchingMeds.contains(_medB)
+                    ? _medB
+                    : (matchingMeds.length > 1 ? matchingMeds[1] : medAValue);
+                final medCValue = (_medC != null && matchingMeds.contains(_medC)) ? _medC : '';
+
+                // Keep state defaults aligned so Check works in 2 clicks.
+                _medA ??= medAValue;
+                _medB ??= medBValue;
+
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    ...state.products.map(
-                      (p) => ActionChip(
-                        label: Text('+ ${p.name}', style: const TextStyle(fontSize: 11)),
-                        onPressed: () {
-                          if (!_interactionMeds.contains(p.name)) {
-                            setState(() => _interactionMeds.add(p.name));
-                          }
-                        },
+                    const SectionHeader(
+                      icon: Icons.compare_arrows_outlined,
+                      title: 'Check Multiple Medicines Together',
+                      subtitle:
+                          'Pick Medicine A, B, and optional C with patient age and pregnancy status to check conflicts in 2 clicks.',
+                      accentColor: PharmaLeadColors.infoSky,
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _pickerFilterCtrl,
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(
+                        prefixIcon: Icon(Icons.filter_list, size: 18),
+                        labelText: 'Filter Medicine Picker Options',
+                        isDense: true,
                       ),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _customMedCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Add another medicine or ingredient (e.g. Warfarin, Ciprofloxacin)',
-                          isDense: true,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    OutlinedButton(
-                      onPressed: () {
-                        final txt = _customMedCtrl.text.trim();
-                        if (txt.isNotEmpty) {
-                          setState(() {
-                            _interactionMeds.add(txt);
-                            _customMedCtrl.clear();
-                          });
-                        }
-                      },
-                      child: const Text('Add'),
-                    ),
-                  ],
-                ),
-                if (_interactionMeds.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: _interactionMeds
-                        .map(
-                          (m) => InputChip(
-                            label: Text(m, style: const TextStyle(fontSize: 11)),
-                            onDeleted: () => setState(() => _interactionMeds.remove(m)),
-                          ),
-                        )
-                        .toList(),
-                  ),
-                ],
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    SizedBox(
-                      width: 210,
-                      child: DropdownButtonFormField<String>(
-                        isExpanded: true,
-                        initialValue: _interactionAgeGroup,
-                        decoration: const InputDecoration(labelText: 'Patient Age Group', isDense: true),
-                        items: _ageLabels.entries
-                            .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
-                            .toList(),
-                        onChanged: (v) {
-                          if (v != null) setState(() => _interactionAgeGroup = v);
-                        },
-                      ),
-                    ),
-                    FilterChip(
-                      label: const Text('Pregnant'),
-                      selected: _interactionPregnant,
-                      onSelected: (v) => setState(() => _interactionPregnant = v),
-                    ),
-                    FilterChip(
-                      label: const Text('Kidney Issue (Renal)'),
-                      selected: _interactionComorbidities.contains('Renal Impairment'),
-                      onSelected: (v) => setState(() {
-                        if (v) {
-                          _interactionComorbidities.add('Renal Impairment');
-                        } else {
-                          _interactionComorbidities.remove('Renal Impairment');
-                        }
-                      }),
-                    ),
-                    FilterChip(
-                      label: const Text('Liver Issue (Hepatic)'),
-                      selected: _interactionComorbidities.contains('Hepatic Impairment'),
-                      onSelected: (v) => setState(() {
-                        if (v) {
-                          _interactionComorbidities.add('Hepatic Impairment');
-                        } else {
-                          _interactionComorbidities.remove('Hepatic Impairment');
-                        }
-                      }),
-                    ),
-                    FilledButton.icon(
-                      onPressed:
-                          (_interactionMeds.isEmpty || _checkingInteraction) ? null : _runMultiDrugCheck,
-                      icon: const Icon(Icons.verified_user_outlined, size: 18),
-                      label: Text(_checkingInteraction ? 'Checking...' : 'Check Interactions'),
-                    ),
-                  ],
-                ),
-                if (_interactionResult != null) ...[
-                  const SizedBox(height: 12),
-                  GlassCard(
-                    padding: const EdgeInsets.all(12),
-                    borderColor: ddAlerts.isEmpty
-                        ? PharmaLeadColors.compliantGreen
-                        : (ddCritical ? PharmaLeadColors.hotCritical : PharmaLeadColors.warmWarning),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                    const SizedBox(height: 10),
+                    Row(
                       children: [
-                        Text(
-                          _interactionResult!['safety_summary']?.toString() ?? '',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            color: ddAlerts.isEmpty
-                                ? PharmaLeadColors.compliantGreen
-                                : (ddCritical
-                                    ? PharmaLeadColors.hotCritical
-                                    : PharmaLeadColors.warmWarning),
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            isExpanded: true,
+                            initialValue: medAValue,
+                            decoration: const InputDecoration(
+                              labelText: 'Medicine A *',
+                              isDense: true,
+                            ),
+                            items: matchingMeds
+                                .map((m) => DropdownMenuItem(value: m, child: Text(m)))
+                                .toList(),
+                            onChanged: (v) => setState(() => _medA = v),
                           ),
                         ),
-                        if (ddAlerts.isNotEmpty) ...[
-                          const SizedBox(height: 8),
-                          ...ddAlerts.map(
-                            (al) => Padding(
-                              padding: const EdgeInsets.only(bottom: 4),
-                              child: Text(
-                                '• [${al['severity']}] ${al['title']}: ${al['plain_english_advice']}',
-                                style: const TextStyle(fontSize: 12),
-                              ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            isExpanded: true,
+                            initialValue: medBValue,
+                            decoration: const InputDecoration(
+                              labelText: 'Medicine B *',
+                              isDense: true,
                             ),
+                            items: matchingMeds
+                                .map((m) => DropdownMenuItem(value: m, child: Text(m)))
+                                .toList(),
+                            onChanged: (v) => setState(() => _medB = v),
                           ),
-                        ],
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            isExpanded: true,
+                            initialValue: medCValue,
+                            decoration: const InputDecoration(
+                              labelText: 'Medicine C (Optional)',
+                              isDense: true,
+                            ),
+                            items: [
+                              const DropdownMenuItem(value: '', child: Text('None')),
+                              ...matchingMeds.map(
+                                (m) => DropdownMenuItem(value: m, child: Text(m)),
+                              ),
+                            ],
+                            onChanged: (v) => setState(() => _medC = v),
+                          ),
+                        ),
                       ],
                     ),
-                  ),
-                ],
-              ],
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        SizedBox(
+                          width: 210,
+                          child: DropdownButtonFormField<String>(
+                            isExpanded: true,
+                            initialValue: _ageLabels.containsKey(_interactionAgeGroup)
+                                ? _interactionAgeGroup
+                                : 'adult_18_64',
+                            decoration: const InputDecoration(
+                              labelText: 'Patient Age Group',
+                              isDense: true,
+                            ),
+                            items: _ageLabels.entries
+                                .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) setState(() => _interactionAgeGroup = v);
+                            },
+                          ),
+                        ),
+                        SizedBox(
+                          width: 190,
+                          child: DropdownButtonFormField<bool>(
+                            isExpanded: true,
+                            initialValue: _interactionPregnant,
+                            decoration: const InputDecoration(
+                              labelText: 'Pregnancy Status',
+                              isDense: true,
+                            ),
+                            items: const [
+                              DropdownMenuItem(value: false, child: Text('Not Pregnant')),
+                              DropdownMenuItem(value: true, child: Text('Pregnant')),
+                            ],
+                            onChanged: (v) {
+                              if (v != null) setState(() => _interactionPregnant = v);
+                            },
+                          ),
+                        ),
+                        FilterChip(
+                          label: const Text('Kidney Issue (Renal)'),
+                          selected: _interactionComorbidities.contains('Renal Impairment'),
+                          onSelected: (v) => setState(() {
+                            if (v) {
+                              _interactionComorbidities.add('Renal Impairment');
+                            } else {
+                              _interactionComorbidities.remove('Renal Impairment');
+                            }
+                          }),
+                        ),
+                        FilterChip(
+                          label: const Text('Liver Issue (Hepatic)'),
+                          selected: _interactionComorbidities.contains('Hepatic Impairment'),
+                          onSelected: (v) => setState(() {
+                            if (v) {
+                              _interactionComorbidities.add('Hepatic Impairment');
+                            } else {
+                              _interactionComorbidities.remove('Hepatic Impairment');
+                            }
+                          }),
+                        ),
+                        FilledButton.icon(
+                          onPressed:
+                              (_medA == null || _checkingInteraction) ? null : _runMultiDrugCheck,
+                          icon: const Icon(Icons.verified_user_outlined, size: 18),
+                          label: Text(_checkingInteraction ? 'Checking...' : 'Check Interactions'),
+                        ),
+                      ],
+                    ),
+                    if (_interactionResult != null) ...[
+                      const SizedBox(height: 12),
+                      GlassCard(
+                        padding: const EdgeInsets.all(12),
+                        borderColor: ddAlerts.isEmpty
+                            ? PharmaLeadColors.compliantGreen
+                            : (ddCritical ? PharmaLeadColors.hotCritical : PharmaLeadColors.warmWarning),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _interactionResult!['safety_summary']?.toString() ?? '',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: ddAlerts.isEmpty
+                                    ? PharmaLeadColors.compliantGreen
+                                    : (ddCritical
+                                        ? PharmaLeadColors.hotCritical
+                                        : PharmaLeadColors.warmWarning),
+                              ),
+                            ),
+                            if (ddAlerts.isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              ...ddAlerts.map(
+                                (al) => Padding(
+                                  padding: const EdgeInsets.only(bottom: 4),
+                                  child: Text(
+                                    '• [${al['severity']}] ${al['title']}: ${al['plain_english_advice']}',
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                );
+              },
             ),
           ),
 

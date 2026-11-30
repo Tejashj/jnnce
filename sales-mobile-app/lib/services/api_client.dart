@@ -114,6 +114,16 @@ class SalesApiClient {
     return Map<String, dynamic>.from(resp.data as Map);
   }
 
+  Future<Map<String, dynamic>> ingestLead(Map<String, dynamic> payload) async {
+    final resp = await _dio.post('/api/leads/ingest', data: payload);
+    return Map<String, dynamic>.from(resp.data as Map);
+  }
+
+  Future<Map<String, dynamic>> updateLeadStage(String leadId, String stage) async {
+    final resp = await _dio.patch('/api/leads/$leadId/stage', data: {'stage': stage});
+    return Map<String, dynamic>.from(resp.data as Map);
+  }
+
   Future<List<ProductItem>> fetchProducts() async {
     final resp = await _dio.get('/api/products');
     final list = (resp.data['products'] as List?) ?? [];

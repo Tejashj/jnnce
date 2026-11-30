@@ -44,17 +44,18 @@ class _PatientConsultationViewState extends ConsumerState<PatientConsultationVie
   final TextEditingController _complaintCtrl = TextEditingController();
   final TextEditingController _diagnosisCtrl = TextEditingController();
   final TextEditingController _ongoingMedsCtrl = TextEditingController();
+  final TextEditingController _ongoingPickerCtrl = TextEditingController();
   final TextEditingController _notesCtrl = TextEditingController();
-
-  final TextEditingController _doseCtrl = TextEditingController(text: '1 tablet');
-  final TextEditingController _freqCtrl = TextEditingController(text: 'Once daily');
-  final TextEditingController _durationCtrl = TextEditingController(text: '14');
-  final TextEditingController _instructionsCtrl = TextEditingController(text: 'After food');
-  final TextEditingController _medSearchCtrl = TextEditingController();
+  final TextEditingController _medPickerCtrl = TextEditingController();
 
   bool _isPregnant = false;
   String _ageGroup = 'adult_18_64';
+  String _selectedDose = '1 tablet';
+  String _selectedFreq = '1-0-0 (Once Morning)';
+  int _selectedDurationDays = 14;
+  String _selectedInstructions = 'After Food';
   final Set<String> _selectedComorbidities = {};
+  final List<String> _ongoingMedChips = [];
   final List<_RxLineItem> _prescribedItems = [];
 
   String? _selectedProductId;
@@ -71,10 +72,53 @@ class _PatientConsultationViewState extends ConsumerState<PatientConsultationVie
   bool _feedbackIsError = false;
 
   static const _comorbidityOptions = [
+    'Hypertension',
+    'Type 2 Diabetes',
     'Renal Impairment',
     'Hepatic Impairment',
-    'Hypertension',
-    'Diabetes',
+    'Asthma / COPD',
+  ];
+
+  static const _commonDiagnoses = [
+    'Dyslipidemia',
+    'Resistant Hypertension',
+    'Type 2 Diabetes Mellitus',
+    'Post-PCI Care',
+    'Acute Upper Respiratory Infection',
+  ];
+
+  static const _baselineOngoingAgents = [
+    'Metformin',
+    'Amlodipine',
+    'Aspirin',
+    'Pantoprazole',
+  ];
+
+  static const _doseOptions = [
+    '1 tablet',
+    '1/2 tablet',
+    '2 tablets',
+    '1 capsule',
+    '5 ml',
+    '10 ml',
+    '1 injection',
+  ];
+
+  static const _frequencyOptions = [
+    '1-0-0 (Once Morning)',
+    '0-0-1 (Once Night)',
+    '1-0-1 (Twice Daily)',
+    '1-1-1 (Thrice Daily)',
+    'SOS (As Needed)',
+  ];
+
+  static const _durationOptions = [3, 5, 7, 14, 30, 90];
+
+  static const _instructionOptions = [
+    'After Food',
+    'Before Food',
+    'With Water at Bedtime',
+    'Empty Stomach',
   ];
 
   static const _ageLabels = <String, String>{
@@ -94,13 +138,17 @@ class _PatientConsultationViewState extends ConsumerState<PatientConsultationVie
     _complaintCtrl.dispose();
     _diagnosisCtrl.dispose();
     _ongoingMedsCtrl.dispose();
+    _ongoingPickerCtrl.dispose();
     _notesCtrl.dispose();
-    _doseCtrl.dispose();
-    _freqCtrl.dispose();
-    _durationCtrl.dispose();
-    _instructionsCtrl.dispose();
-    _medSearchCtrl.dispose();
+    _medPickerCtrl.dispose();
     super.dispose();
+  }
+
+  void _stepAge(int delta) {
+    final current = int.tryParse(_ageCtrl.text.trim()) ?? 45;
+    final nextAge = (current + delta).clamp(0, 120);
+    _ageCtrl.text = nextAge.toString();
+    _syncAgeGroupFromText(_ageCtrl.text);
   }
 
   void _syncAgeGroupFromText(String val) {
@@ -112,6 +160,8 @@ class _PatientConsultationViewState extends ConsumerState<PatientConsultationVie
     if (next != _ageGroup) {
       setState(() => _ageGroup = next);
       _runLiveDdiCheck();
+    } else {
+      setState(() {});
     }
   }
 
@@ -144,6 +194,9 @@ class _PatientConsultationViewState extends ConsumerState<PatientConsultationVie
         _complaintCtrl.text = seed['chief_complaint']?.toString() ?? '';
         _diagnosisCtrl.text = seed['diagnosis']?.toString() ?? '';
         _ongoingMedsCtrl.text = ongoing.join(', ');
+        _ongoingMedChips
+          ..clear()
+          ..addAll(ongoing.where((e) => e.trim().isNotEmpty));
         _notesCtrl.text = seed['clinical_notes']?.toString() ?? '';
         _prescribedItems.clear();
         for (final raw in rxRaw) {
@@ -174,11 +227,23 @@ class _PatientConsultationViewState extends ConsumerState<PatientConsultationVie
   }
 
   List<String> _parsedOngoingMeds() {
-    return _ongoingMedsCtrl.text
+    final typed = _ongoingMedsCtrl.text
         .split(',')
         .map((e) => e.trim())
-        .where((e) => e.isNotEmpty)
-        .toList();
+        .where((e) => e.isNotEmpty);
+    return <String>{..._ongoingMedChips, ...typed}.toList();
+  }
+
+  void _addOngoingMed(String med) {
+    final clean = med.trim();
+    if (clean.isEmpty) return;
+    setState(() {
+      if (!_ongoingMedChips.any((e) => e.toLowerCase() == clean.toLowerCase())) {
+        _ongoingMedChips.add(clean);
+      }
+      _ongoingPickerCtrl.clear();
+    });
+    _runLiveDdiCheck();
   }
 
   Future<void> _runLiveDdiCheck() async {
@@ -206,18 +271,16 @@ class _PatientConsultationViewState extends ConsumerState<PatientConsultationVie
   }
 
   void _addMedicineToPad(ClinicalProductItem product) {
-    final dur = int.tryParse(_durationCtrl.text.trim()) ?? 7;
     setState(() {
       _prescribedItems.add(
         _RxLineItem(
           product: product,
           name: product.name,
           skuCode: product.skuCode,
-          dose: _doseCtrl.text.trim().isEmpty ? '1 tablet' : _doseCtrl.text.trim(),
-          frequency: _freqCtrl.text.trim().isEmpty ? 'Once daily' : _freqCtrl.text.trim(),
-          durationDays: dur.clamp(1, 365),
-          instructions:
-              _instructionsCtrl.text.trim().isEmpty ? 'After food' : _instructionsCtrl.text.trim(),
+          dose: _selectedDose,
+          frequency: _selectedFreq,
+          durationDays: _selectedDurationDays.clamp(1, 365),
+          instructions: _selectedInstructions,
         ),
       );
       _feedbackBanner = null;
@@ -449,19 +512,9 @@ class _PatientConsultationViewState extends ConsumerState<PatientConsultationVie
     _consumeDraftSeedIfAny(state);
 
     final products = state.products;
-    final query = _medSearchCtrl.text.trim().toLowerCase();
-    final filteredProducts = query.isEmpty
-        ? products
-        : products
-            .where((p) =>
-                p.name.toLowerCase().contains(query) ||
-                p.skuCode.toLowerCase().contains(query) ||
-                p.composition.toLowerCase().contains(query))
-            .toList();
-
-    final selectedProduct = filteredProducts.any((p) => p.id == _selectedProductId)
-        ? filteredProducts.firstWhere((p) => p.id == _selectedProductId)
-        : (filteredProducts.isNotEmpty ? filteredProducts.first : null);
+    final selectedProduct = products.any((p) => p.id == _selectedProductId)
+        ? products.firstWhere((p) => p.id == _selectedProductId)
+        : (products.isNotEmpty ? products.first : null);
 
     final ddiAlerts = ((_ddiResult?['alerts'] as List?) ?? [])
         .map((e) => Map<String, dynamic>.from(e as Map))
@@ -513,10 +566,10 @@ class _PatientConsultationViewState extends ConsumerState<PatientConsultationVie
 
           LayoutBuilder(
             builder: (context, constraints) {
-              final leftPane = _buildAssessmentPane();
+              final leftPane = _buildAssessmentPane(state);
               final rightPane = _buildPrescriptionPane(
                 state: state,
-                filteredProducts: filteredProducts,
+                products: products,
                 selectedProduct: selectedProduct,
                 ddiAlerts: ddiAlerts,
                 hasCritical: hasCritical,
@@ -676,7 +729,12 @@ class _PatientConsultationViewState extends ConsumerState<PatientConsultationVie
     );
   }
 
-  Widget _buildAssessmentPane() {
+  Widget _buildAssessmentPane(DoctorAppState state) {
+    final ongoingCandidates = <String>{
+      ...state.products.map((p) => p.name),
+      ..._baselineOngoingAgents,
+    }.toList();
+
     return GlassCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -688,31 +746,64 @@ class _PatientConsultationViewState extends ConsumerState<PatientConsultationVie
             accentColor: PharmaLeadColors.clinicalTealBright,
           ),
           const SizedBox(height: 14),
+          TextField(
+            controller: _patientRefCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Anonymized Patient Ref ID',
+              hintText: 'e.g. PT-2026-014',
+              isDense: true,
+            ),
+          ),
+          const SizedBox(height: 10),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 flex: 3,
-                child: TextField(
-                  controller: _patientRefCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Anonymized Patient Ref ID',
-                    hintText: 'e.g. PT-2026-014',
-                    isDense: true,
-                  ),
+                child: Row(
+                  children: [
+                    IconButton.outlined(
+                      tooltip: 'Decrease Age',
+                      onPressed: () => _stepAge(-1),
+                      icon: const Icon(Icons.remove, size: 16),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: TextField(
+                        controller: _ageCtrl,
+                        keyboardType: TextInputType.number,
+                        onChanged: _syncAgeGroupFromText,
+                        decoration: const InputDecoration(
+                          labelText: 'Age (yrs)',
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    IconButton.outlined(
+                      tooltip: 'Increase Age',
+                      onPressed: () => _stepAge(1),
+                      icon: const Icon(Icons.add, size: 16),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
-                flex: 2,
-                child: TextField(
-                  controller: _ageCtrl,
-                  keyboardType: TextInputType.number,
-                  onChanged: _syncAgeGroupFromText,
-                  decoration: InputDecoration(
-                    labelText: 'Age (yrs)',
-                    helperText: _ageLabels[_ageGroup],
-                    isDense: true,
-                  ),
+                flex: 4,
+                child: DropdownButtonFormField<String>(
+                  isExpanded: true,
+                  initialValue: _ageLabels.containsKey(_ageGroup) ? _ageGroup : 'adult_18_64',
+                  decoration: const InputDecoration(labelText: 'Age Group', isDense: true),
+                  items: _ageLabels.entries
+                      .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) {
+                      setState(() => _ageGroup = v);
+                      _runLiveDdiCheck();
+                    }
+                  },
                 ),
               ),
             ],
@@ -733,7 +824,7 @@ class _PatientConsultationViewState extends ConsumerState<PatientConsultationVie
           ),
           const SizedBox(height: 8),
           const Text(
-            'Existing Health Conditions',
+            'Existing Health Conditions (1-Click Comorbidity Toggle)',
             style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w700,
@@ -801,20 +892,99 @@ class _PatientConsultationViewState extends ConsumerState<PatientConsultationVie
             controller: _diagnosisCtrl,
             decoration: const InputDecoration(
               labelText: 'Primary Diagnosis *',
-              hintText: 'e.g. Essential Hypertension with Stage 2 CKD',
+              hintText: 'Select a common diagnosis chip or type details',
               isDense: true,
             ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: _commonDiagnoses
+                .map(
+                  (dx) => ActionChip(
+                    label: Text('+ $dx', style: const TextStyle(fontSize: 11)),
+                    onPressed: () {
+                      final cur = _diagnosisCtrl.text.trim();
+                      setState(() {
+                        if (cur.isEmpty) {
+                          _diagnosisCtrl.text = dx;
+                        } else if (!cur.contains(dx)) {
+                          _diagnosisCtrl.text = '$cur; $dx';
+                        }
+                      });
+                    },
+                  ),
+                )
+                .toList(),
           ),
           const SizedBox(height: 12),
-          TextField(
-            controller: _ongoingMedsCtrl,
-            onChanged: (_) => _runLiveDdiCheck(),
-            decoration: const InputDecoration(
-              labelText: 'Other Medicines Patient Already Takes (comma-separated)',
-              hintText: 'e.g. Aspirin 75mg, Metformin 500mg',
-              isDense: true,
+          const Text(
+            'Ongoing Home Medications',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: PharmaLeadColors.textSecondary,
             ),
           ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: DropdownMenu<String>(
+                  controller: _ongoingPickerCtrl,
+                  expandedInsets: EdgeInsets.zero,
+                  enableFilter: true,
+                  enableSearch: true,
+                  requestFocusOnTap: true,
+                  label: const Text('Pick or Search Home Medicine'),
+                  dropdownMenuEntries: ongoingCandidates
+                      .map((m) => DropdownMenuEntry<String>(value: m, label: m))
+                      .toList(),
+                  onSelected: (val) {
+                    if (val != null) _addOngoingMed(val);
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                onPressed: () => _addOngoingMed(_ongoingPickerCtrl.text),
+                icon: const Icon(Icons.add, size: 16),
+                label: const Text('Add'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: _baselineOngoingAgents
+                .map(
+                  (agent) => ActionChip(
+                    label: Text('+ $agent', style: const TextStyle(fontSize: 11)),
+                    onPressed: () => _addOngoingMed(agent),
+                  ),
+                )
+                .toList(),
+          ),
+          if (_ongoingMedChips.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: _ongoingMedChips
+                  .map(
+                    (med) => InputChip(
+                      label: Text(med, style: const TextStyle(fontSize: 11)),
+                      onDeleted: () {
+                        setState(() => _ongoingMedChips.remove(med));
+                        _runLiveDdiCheck();
+                      },
+                    ),
+                  )
+                  .toList(),
+            ),
+          ],
           const SizedBox(height: 12),
           TextField(
             controller: _notesCtrl,
@@ -831,11 +1001,16 @@ class _PatientConsultationViewState extends ConsumerState<PatientConsultationVie
 
   Widget _buildPrescriptionPane({
     required DoctorAppState state,
-    required List<ClinicalProductItem> filteredProducts,
+    required List<ClinicalProductItem> products,
     required ClinicalProductItem? selectedProduct,
     required List<Map<String, dynamic>> ddiAlerts,
     required bool hasCritical,
   }) {
+    String scheduleLabel(ClinicalProductItem p) {
+      if (p.isControlledSedative) return 'Schedule H1';
+      return p.rxRequired ? 'Rx Schedule H' : 'OTC';
+    }
+
     return GlassCard(
       borderColor: hasCritical
           ? PharmaLeadColors.hotCritical.withValues(alpha: 0.7)
@@ -846,7 +1021,7 @@ class _PatientConsultationViewState extends ConsumerState<PatientConsultationVie
           const SectionHeader(
             icon: Icons.receipt_long_outlined,
             title: '2. Smart E-Prescription Pad',
-            subtitle: 'Add medicines below to check age safety, drug interactions, and starter packs.',
+            subtitle: 'Search medicines below to check age safety, drug interactions, and starter packs.',
             accentColor: PharmaLeadColors.signalOrange,
           ),
           const SizedBox(height: 14),
@@ -901,74 +1076,100 @@ class _PatientConsultationViewState extends ConsumerState<PatientConsultationVie
             ),
           ],
 
-          TextField(
-            controller: _medSearchCtrl,
-            onChanged: (_) => setState(() {}),
-            decoration: const InputDecoration(
-              labelText: 'Search Hospital Formulary Medicines',
-              prefixIcon: Icon(Icons.search, size: 18),
-              isDense: true,
-            ),
-          ),
-          const SizedBox(height: 10),
-          if (filteredProducts.isEmpty)
+          if (products.isEmpty)
             const Text(
               'No medicines loaded yet. Ask your institution pharmacy admin to add approved medicines.',
               style: TextStyle(fontSize: 12, color: PharmaLeadColors.textSecondary),
             )
           else ...[
-            DropdownButtonFormField<String>(
-              isExpanded: true,
-              initialValue: selectedProduct?.id,
-              decoration: const InputDecoration(labelText: 'Select Medicine', isDense: true),
-              items: filteredProducts
+            DropdownMenu<String>(
+              controller: _medPickerCtrl,
+              expandedInsets: EdgeInsets.zero,
+              enableFilter: true,
+              enableSearch: true,
+              requestFocusOnTap: true,
+              initialSelection: selectedProduct?.id,
+              leadingIcon: const Icon(Icons.search, size: 18),
+              label: const Text('Search Hospital Medicine (Name, SKU, Composition, Schedule)'),
+              dropdownMenuEntries: products
                   .map(
-                    (p) => DropdownMenuItem(
+                    (p) => DropdownMenuEntry<String>(
                       value: p.id,
-                      child: Text('${p.name} (${p.skuCode}) — ${p.composition}'),
+                      label: '${p.name} (${p.skuCode}) — ${p.composition}',
+                      trailingIcon: StatusBadge(
+                        label: scheduleLabel(p),
+                        color: p.isControlledSedative
+                            ? PharmaLeadColors.warmWarning
+                            : (p.rxRequired
+                                ? PharmaLeadColors.clinicalTealBright
+                                : PharmaLeadColors.infoSky),
+                      ),
                     ),
                   )
                   .toList(),
-              onChanged: (v) => setState(() => _selectedProductId = v),
+              onSelected: (v) => setState(() => _selectedProductId = v),
             ),
             const SizedBox(height: 10),
             Row(
               children: [
                 Expanded(
-                  child: TextField(
-                    controller: _doseCtrl,
+                  child: DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    initialValue: _selectedDose,
                     decoration: const InputDecoration(labelText: 'Dose', isDense: true),
+                    items: _doseOptions
+                        .map((d) => DropdownMenuItem(value: d, child: Text(d)))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setState(() => _selectedDose = v);
+                    },
                   ),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: TextField(
-                    controller: _freqCtrl,
+                  child: DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    initialValue: _selectedFreq,
                     decoration: const InputDecoration(labelText: 'Frequency', isDense: true),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                SizedBox(
-                  width: 90,
-                  child: TextField(
-                    controller: _durationCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Days', isDense: true),
+                    items: _frequencyOptions
+                        .map((f) => DropdownMenuItem(value: f, child: Text(f)))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setState(() => _selectedFreq = v);
+                    },
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             Row(
               children: [
+                SizedBox(
+                  width: 150,
+                  child: DropdownButtonFormField<int>(
+                    isExpanded: true,
+                    initialValue: _selectedDurationDays,
+                    decoration: const InputDecoration(labelText: 'Duration', isDense: true),
+                    items: _durationOptions
+                        .map((d) => DropdownMenuItem(value: d, child: Text('$d days')))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setState(() => _selectedDurationDays = v);
+                    },
+                  ),
+                ),
+                const SizedBox(width: 8),
                 Expanded(
-                  child: TextField(
-                    controller: _instructionsCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Patient Instructions',
-                      hintText: 'e.g. After food, avoid alcohol',
-                      isDense: true,
-                    ),
+                  child: DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    initialValue: _selectedInstructions,
+                    decoration: const InputDecoration(labelText: 'Instructions', isDense: true),
+                    items: _instructionOptions
+                        .map((inst) => DropdownMenuItem(value: inst, child: Text(inst)))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setState(() => _selectedInstructions = v);
+                    },
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -980,6 +1181,20 @@ class _PatientConsultationViewState extends ConsumerState<PatientConsultationVie
                   label: const Text('Add to Rx'),
                 ),
               ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: _durationOptions
+                  .map(
+                    (days) => ChoiceChip(
+                      label: Text('$days days', style: const TextStyle(fontSize: 11)),
+                      selected: _selectedDurationDays == days,
+                      onSelected: (_) => setState(() => _selectedDurationDays = days),
+                    ),
+                  )
+                  .toList(),
             ),
           ],
 

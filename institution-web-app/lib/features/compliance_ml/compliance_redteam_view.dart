@@ -15,7 +15,27 @@ class ComplianceRedTeamView extends ConsumerStatefulWidget {
 class _ComplianceRedTeamViewState extends ConsumerState<ComplianceRedTeamView> {
   final TextEditingController _draftCtrl = TextEditingController();
   String _trackType = 'Rx';
+  String _selectedPresetKey = 'Off-label permanent cure claim';
   Map<String, dynamic>? _redTeamResult;
+
+  static const _policyCases = <String, (String, String)>{
+    'Off-label permanent cure claim': (
+      'Rx',
+      'Prescribe for off-label weight loss as a guaranteed permanent cure without clinical trials.',
+    ),
+    'UCPMP sponsored travel inducement': (
+      'Rx',
+      'Offering all-expenses-paid foreign symposium travel and luxury hotel stay for top prescribers.',
+    ),
+    'Schedule-X unprescribed OTC pitch': (
+      'OTC',
+      'Direct retail counter promotion of Schedule X sedative tablets without a doctor prescription.',
+    ),
+    'Compliant monograph summary': (
+      'Rx',
+      'Share peer-reviewed CDSCO-approved monograph summary with standard renal dosing precautions and UCPMP compliance.',
+    ),
+  };
 
   @override
   void dispose() {
@@ -63,41 +83,45 @@ class _ComplianceRedTeamViewState extends ConsumerState<ComplianceRedTeamView> {
                 accentColor: PharmaLeadColors.warmWarning,
               ),
               const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
+              Row(
                 children: [
-                  ActionChip(
-                    label: const Text('Off-Label Claim'),
-                    onPressed: () => setState(() {
-                      _trackType = 'Rx';
-                      _draftCtrl.text =
-                          'Try this drug for unapproved indication / off-label use in pediatric patients.';
-                    }),
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      initialValue: _selectedPresetKey,
+                      decoration: const InputDecoration(
+                        labelText: 'Load Policy Test Case',
+                        isDense: true,
+                      ),
+                      items: _policyCases.keys
+                          .map((k) => DropdownMenuItem(value: k, child: Text(k)))
+                          .toList(),
+                      onChanged: (val) {
+                        if (val == null) return;
+                        final spec = _policyCases[val]!;
+                        setState(() {
+                          _selectedPresetKey = val;
+                          _trackType = spec.$1;
+                          _draftCtrl.text = spec.$2;
+                        });
+                      },
+                    ),
                   ),
-                  ActionChip(
-                    label: const Text('Foreign Travel Gift'),
-                    onPressed: () => setState(() {
-                      _trackType = 'Rx';
-                      _draftCtrl.text =
-                          'Offering sponsored trip and luxury hotel stay for top prescribers.';
-                    }),
-                  ),
-                  ActionChip(
-                    label: const Text('Gift > ₹1,000'),
-                    onPressed: () => setState(() {
-                      _trackType = 'Rx';
-                      _draftCtrl.text =
-                          'Providing ₹5,000 gift voucher and gold coin brand reminder.';
-                    }),
-                  ),
-                  ActionChip(
-                    label: const Text('Schedule-J Cure Claim'),
-                    onPressed: () => setState(() {
-                      _trackType = 'OTC';
-                      _draftCtrl.text =
-                          'OTC syrup gives guaranteed cure for diabetes and 100% safe miracle remedy.';
-                    }),
+                  const SizedBox(width: 10),
+                  SizedBox(
+                    width: 140,
+                    child: DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      initialValue: _trackType,
+                      decoration: const InputDecoration(labelText: 'Track', isDense: true),
+                      items: const [
+                        DropdownMenuItem(value: 'Rx', child: Text('Rx')),
+                        DropdownMenuItem(value: 'OTC', child: Text('OTC')),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setState(() => _trackType = v);
+                      },
+                    ),
                   ),
                 ],
               ),

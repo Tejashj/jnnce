@@ -23,13 +23,38 @@ class _CaptureHubScreenState extends ConsumerState<CaptureHubScreen> {
   final TextEditingController _transcriptController = TextEditingController();
   final TextEditingController _ocrHintController = TextEditingController();
 
+  String _selectedDocType = 'Visiting Card';
   String _selectedLang = 'en';
+  String _selectedStage = 'Keep Current Stage';
   String? _selectedLeadId;
   bool _isRecording = false;
   int _recordSeconds = 15;
   Timer? _recordTimer;
   Map<String, dynamic>? _ocrExtracted;
   String? _feedbackMessage;
+
+  static const _docTypes = <String>[
+    'Visiting Card',
+    'Hospital ID Badge',
+    'Pharmacy Invoice',
+    'Rx Pad',
+  ];
+
+  static const _stageOptions = <String>[
+    'Keep Current Stage',
+    'Discovery_Meeting',
+    'Sample_Or_Scheme_Eval',
+    'Negotiation',
+    'Closed_Won',
+  ];
+
+  static const _debriefQuickTags = <String>[
+    'Doctor requested starter packs',
+    'Formulary review scheduled',
+    'Pharmacy stockout reported',
+    'Asked about renal dosing',
+    'Follow-up call next week',
+  ];
 
   @override
   void dispose() {
@@ -45,12 +70,13 @@ class _CaptureHubScreenState extends ConsumerState<CaptureHubScreen> {
       final image = await _picker.pickImage(source: source, imageQuality: 85);
       if (image == null) return;
       final bytes = await image.readAsBytes();
+      final hint = _ocrHintController.text.trim().isNotEmpty
+          ? '$_selectedDocType: ${_ocrHintController.text.trim()}'
+          : _selectedDocType;
       final res = await ref.read(repAppProvider.notifier).submitOrQueueOcrScan(
             bytes: bytes,
             filename: image.name,
-            textHint: _ocrHintController.text.isNotEmpty
-                ? _ocrHintController.text
-                : label,
+            textHint: hint.isNotEmpty ? hint : label,
           );
       setState(() {
         _ocrExtracted = res['ocr_extracted'] as Map<String, dynamic>? ?? res;
@@ -135,6 +161,9 @@ class _CaptureHubScreenState extends ConsumerState<CaptureHubScreen> {
           transcript: notes,
           language: _selectedLang,
         );
+    if (_selectedStage != 'Keep Current Stage') {
+      await ref.read(repAppProvider.notifier).updateLeadStageOrQueue(leadId, _selectedStage);
+    }
     setState(() => _feedbackMessage = msg);
   }
 
@@ -173,10 +202,26 @@ class _CaptureHubScreenState extends ConsumerState<CaptureHubScreen> {
                 subtitle: 'Snap a photo of a visiting card or pharmacy bill to auto-create a lead without typing.',
               ),
               const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                isExpanded: true,
+                initialValue: _selectedDocType,
+                decoration: const InputDecoration(
+                  labelText: 'Capture Document Type',
+                  isDense: true,
+                ),
+                items: _docTypes
+                    .map((dt) => DropdownMenuItem(value: dt, child: Text(dt)))
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setState(() => _selectedDocType = v);
+                },
+              ),
+              const SizedBox(height: 10),
               TextField(
                 controller: _ocrHintController,
                 decoration: const InputDecoration(
-                  labelText: 'Optional Context Hint (Visiting Card / Badge / Invoice)',
+                  labelText: 'Optional Extra Note (Clinic, Ward, Distributor)',
+                  isDense: true,
                 ),
               ),
               const SizedBox(height: 12),
@@ -242,14 +287,76 @@ class _CaptureHubScreenState extends ConsumerState<CaptureHubScreen> {
                   onChanged: (v) => setState(() => _selectedLeadId = v),
                 ),
               const SizedBox(height: 12),
-              SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(value: 'en', label: Text('English')),
-                  ButtonSegment(value: 'kn', label: Text('Kannada')),
-                  ButtonSegment(value: 'hi', label: Text('Hindi')),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      initialValue: _selectedLang,
+                      decoration: const InputDecoration(
+                        labelText: 'Debrief Language',
+                        isDense: true,
+                      ),
+                      items: const [
+                        DropdownMenuItem(value: 'en', child: Text('English')),
+                        DropdownMenuItem(value: 'kn', child: Text('Kannada')),
+                        DropdownMenuItem(value: 'hi', child: Text('Hindi')),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setState(() => _selectedLang = v);
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      initialValue: _selectedStage,
+                      decoration: const InputDecoration(
+                        labelText: 'Pipeline Stage',
+                        isDense: true,
+                      ),
+                      items: _stageOptions
+                          .map(
+                            (st) => DropdownMenuItem(
+                              value: st,
+                              child: Text(st == 'Keep Current Stage' ? st : st.replaceAll('_', ' ')),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setState(() => _selectedStage = v);
+                      },
+                    ),
+                  ),
                 ],
-                selected: {_selectedLang},
-                onSelectionChanged: (s) => setState(() => _selectedLang = s.first),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                '1-Click Field Debrief Quick-Tags',
+                style: TextStyle(fontSize: 11, color: PharmaLeadColors.textSecondary),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: _debriefQuickTags
+                    .map(
+                      (tag) => ActionChip(
+                        label: Text('+ $tag', style: const TextStyle(fontSize: 11)),
+                        onPressed: () {
+                          final cur = _transcriptController.text.trim();
+                          setState(() {
+                            if (cur.isEmpty) {
+                              _transcriptController.text = tag;
+                            } else if (!cur.contains(tag)) {
+                              _transcriptController.text = '$cur. $tag';
+                            }
+                          });
+                        },
+                      ),
+                    )
+                    .toList(),
               ),
               const SizedBox(height: 12),
               Row(

@@ -18,20 +18,44 @@ class _ProductInventoryViewState extends ConsumerState<ProductInventoryView> {
   final TextEditingController _skuCtrl = TextEditingController();
   final TextEditingController _compCtrl = TextEditingController();
   String _trackType = 'Rx';
+  String _scheduleClass = 'Schedule H';
   bool _rxRequired = true;
   final Set<String> _selectedAgeGroups = {'adult_18_64'};
   bool _evaluatingProduct = false;
 
   // Batch Stock & Shelf-Life state
+  String? _selectedBatchSku;
   final TextEditingController _batchSkuCtrl = TextEditingController();
   final TextEditingController _batchNoCtrl = TextEditingController();
-  final TextEditingController _qtyCtrl = TextEditingController();
-  final TextEditingController _storageCtrl = TextEditingController();
-  final TextEditingController _burnCtrl = TextEditingController();
+  final TextEditingController _qtyCtrl = TextEditingController(text: '500');
+  String _selectedStorage = 'Room Temp (<25°C)';
+  final TextEditingController _burnCtrl = TextEditingController(text: '12');
   final TextEditingController _mfgCtrl = TextEditingController();
   final TextEditingController _expCtrl = TextEditingController();
   bool _savingBatch = false;
   String? _batchFeedback;
+
+  static const _scheduleOptions = <String>[
+    'Schedule H',
+    'Schedule H1',
+    'Schedule X',
+    'OTC / Non-Scheduled',
+  ];
+
+  static const _ingredientQuickChips = <String>[
+    'Atorvastatin 20mg',
+    'Metformin 500mg',
+    'Paracetamol 650mg',
+    'Pantoprazole 40mg',
+    'Telmisartan 40mg',
+  ];
+
+  static const _storageOptions = <String>[
+    'Room Temp (<25°C)',
+    'Cool & Dry (15–25°C)',
+    'Cold Chain (2–8°C)',
+    'Frozen (-20°C)',
+  ];
 
   static const _ageGroupLabels = <String, String>{
     'pediatric_0_12': 'Pediatric (0-12y)',
@@ -42,6 +66,44 @@ class _ProductInventoryViewState extends ConsumerState<ProductInventoryView> {
   };
 
   @override
+  void initState() {
+    super.initState();
+    final now = DateTime.now();
+    _mfgCtrl.text = _fmtIsoDate(now);
+    _expCtrl.text = _fmtIsoDate(now.add(const Duration(days: 180)));
+  }
+
+  String _fmtIsoDate(DateTime dt) {
+    final y = dt.year.toString().padLeft(4, '0');
+    final m = dt.month.toString().padLeft(2, '0');
+    final d = dt.day.toString().padLeft(2, '0');
+    return '$y-$m-$d';
+  }
+
+  Future<void> _pickDate(TextEditingController ctrl, {bool allowFuture = true}) async {
+    final initial = DateTime.tryParse(ctrl.text.trim()) ?? DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(2020),
+      lastDate: allowFuture ? DateTime(2036) : DateTime.now().add(const Duration(days: 30)),
+    );
+    if (picked != null && mounted) {
+      setState(() => ctrl.text = _fmtIsoDate(picked));
+    }
+  }
+
+  void _setExpiryOffset(int days) {
+    final target = DateTime.now().add(Duration(days: days));
+    setState(() => _expCtrl.text = _fmtIsoDate(target));
+  }
+
+  void _incrementStockQty(int delta) {
+    final cur = int.tryParse(_qtyCtrl.text.trim()) ?? 0;
+    setState(() => _qtyCtrl.text = '${cur + delta}');
+  }
+
+  @override
   void dispose() {
     _prodNameCtrl.dispose();
     _skuCtrl.dispose();
@@ -49,7 +111,6 @@ class _ProductInventoryViewState extends ConsumerState<ProductInventoryView> {
     _batchSkuCtrl.dispose();
     _batchNoCtrl.dispose();
     _qtyCtrl.dispose();
-    _storageCtrl.dispose();
     _burnCtrl.dispose();
     _mfgCtrl.dispose();
     _expCtrl.dispose();
@@ -71,6 +132,7 @@ class _ProductInventoryViewState extends ConsumerState<ProductInventoryView> {
         'composition': _compCtrl.text.trim(),
         'track_type': _trackType,
         'rx_required': _rxRequired,
+        'therapeutic_category': _scheduleClass,
         'target_age_groups':
             _selectedAgeGroups.isEmpty ? ['adult_18_64'] : _selectedAgeGroups.toList(),
       });
@@ -80,13 +142,17 @@ class _ProductInventoryViewState extends ConsumerState<ProductInventoryView> {
   }
 
   Future<void> _submitBatch() async {
-    if (_batchSkuCtrl.text.trim().isEmpty ||
+    final products = ref.read(institutionAppProvider).products;
+    final resolvedSku = _batchSkuCtrl.text.trim().isNotEmpty
+        ? _batchSkuCtrl.text.trim()
+        : (_selectedBatchSku ?? (products.isNotEmpty ? products.first.skuCode : ''));
+    if (resolvedSku.isEmpty ||
         _batchNoCtrl.text.trim().isEmpty ||
         _mfgCtrl.text.trim().isEmpty ||
         _expCtrl.text.trim().isEmpty) {
       setState(() {
         _batchFeedback =
-            'SKU code, batch number, manufactured date, and expiry date are required.';
+            'Product SKU, batch number, manufactured date, and expiry date are required.';
       });
       return;
     }
@@ -96,11 +162,10 @@ class _ProductInventoryViewState extends ConsumerState<ProductInventoryView> {
     });
     try {
       final res = await ref.read(institutionAppProvider.notifier).addMedicineBatch({
-        'product_code': _batchSkuCtrl.text.trim(),
+        'product_code': resolvedSku,
         'batch_number': _batchNoCtrl.text.trim(),
         'stock_quantity': int.tryParse(_qtyCtrl.text.trim()) ?? 0,
-        'storage_condition':
-            _storageCtrl.text.trim().isEmpty ? 'Room Temp <25C' : _storageCtrl.text.trim(),
+        'storage_condition': _selectedStorage,
         'max_storage_days': 365,
         'manufactured_date': _mfgCtrl.text.trim(),
         'expiry_date': _expCtrl.text.trim(),
@@ -209,7 +274,7 @@ class _ProductInventoryViewState extends ConsumerState<ProductInventoryView> {
                 runSpacing: 10,
                 children: [
                   SizedBox(
-                    width: 220,
+                    width: 210,
                     child: TextField(
                       controller: _prodNameCtrl,
                       decoration: const InputDecoration(
@@ -219,7 +284,7 @@ class _ProductInventoryViewState extends ConsumerState<ProductInventoryView> {
                     ),
                   ),
                   SizedBox(
-                    width: 150,
+                    width: 140,
                     child: TextField(
                       controller: _skuCtrl,
                       decoration: const InputDecoration(
@@ -229,7 +294,7 @@ class _ProductInventoryViewState extends ConsumerState<ProductInventoryView> {
                     ),
                   ),
                   SizedBox(
-                    width: 310,
+                    width: 280,
                     child: TextField(
                       controller: _compCtrl,
                       decoration: const InputDecoration(
@@ -238,18 +303,80 @@ class _ProductInventoryViewState extends ConsumerState<ProductInventoryView> {
                       ),
                     ),
                   ),
-                  SegmentedButton<String>(
-                    segments: const [
-                      ButtonSegment(value: 'Rx', label: Text('Rx')),
-                      ButtonSegment(value: 'OTC', label: Text('OTC')),
-                    ],
-                    selected: {_trackType},
-                    onSelectionChanged: (s) => setState(() {
-                      _trackType = s.first;
-                      _rxRequired = _trackType == 'Rx';
-                    }),
+                  SizedBox(
+                    width: 140,
+                    child: DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      initialValue: _trackType,
+                      decoration: const InputDecoration(labelText: 'Track', isDense: true),
+                      items: const [
+                        DropdownMenuItem(value: 'Rx', child: Text('Rx (Prescribed)')),
+                        DropdownMenuItem(value: 'OTC', child: Text('OTC (Retail)')),
+                      ],
+                      onChanged: (v) {
+                        if (v == null) return;
+                        setState(() {
+                          _trackType = v;
+                          _rxRequired = _trackType == 'Rx';
+                          if (_trackType == 'OTC') {
+                            _scheduleClass = 'OTC / Non-Scheduled';
+                          } else if (_scheduleClass == 'OTC / Non-Scheduled') {
+                            _scheduleClass = 'Schedule H';
+                          }
+                        });
+                      },
+                    ),
+                  ),
+                  SizedBox(
+                    width: 200,
+                    child: DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      initialValue: _scheduleClass,
+                      decoration: const InputDecoration(
+                        labelText: 'Schedule Classification',
+                        isDense: true,
+                      ),
+                      items: _scheduleOptions
+                          .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v == null) return;
+                        setState(() {
+                          _scheduleClass = v;
+                          _rxRequired = v != 'OTC / Non-Scheduled';
+                          _trackType = _rxRequired ? 'Rx' : 'OTC';
+                        });
+                      },
+                    ),
                   ),
                 ],
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                'Active Ingredient Quick-Add',
+                style: TextStyle(fontSize: 11, color: PharmaLeadColors.textSecondary),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: _ingredientQuickChips
+                    .map(
+                      (ing) => ActionChip(
+                        label: Text('+ $ing', style: const TextStyle(fontSize: 11)),
+                        onPressed: () {
+                          final cur = _compCtrl.text.trim();
+                          setState(() {
+                            if (cur.isEmpty) {
+                              _compCtrl.text = ing;
+                            } else if (!cur.contains(ing)) {
+                              _compCtrl.text = '$cur + $ing';
+                            }
+                          });
+                        },
+                      ),
+                    )
+                    .toList(),
               ),
               const SizedBox(height: 10),
               Wrap(
@@ -418,65 +545,181 @@ class _ProductInventoryViewState extends ConsumerState<ProductInventoryView> {
                 ],
               ),
               const SizedBox(height: 14),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  SizedBox(
-                    width: 140,
-                    child: TextField(
-                      controller: _batchSkuCtrl,
-                      decoration: const InputDecoration(labelText: 'Product SKU', isDense: true),
-                    ),
-                  ),
-                  SizedBox(
-                    width: 140,
-                    child: TextField(
-                      controller: _batchNoCtrl,
-                      decoration: const InputDecoration(labelText: 'Batch No', isDense: true),
-                    ),
-                  ),
-                  SizedBox(
-                    width: 90,
-                    child: TextField(
-                      controller: _qtyCtrl,
-                      decoration: const InputDecoration(labelText: 'Stock Qty', isDense: true),
-                    ),
-                  ),
-                  SizedBox(
-                    width: 165,
-                    child: TextField(
-                      controller: _storageCtrl,
-                      decoration: const InputDecoration(labelText: 'Storage Condition', isDense: true),
-                    ),
-                  ),
-                  SizedBox(
-                    width: 120,
-                    child: TextField(
-                      controller: _mfgCtrl,
-                      decoration: const InputDecoration(labelText: 'Mfg Date', isDense: true),
-                    ),
-                  ),
-                  SizedBox(
-                    width: 120,
-                    child: TextField(
-                      controller: _expCtrl,
-                      decoration: const InputDecoration(labelText: 'Expiry Date', isDense: true),
-                    ),
-                  ),
-                  SizedBox(
-                    width: 100,
-                    child: TextField(
-                      controller: _burnCtrl,
-                      decoration: const InputDecoration(labelText: 'Burn/Day', isDense: true),
-                    ),
-                  ),
-                  FilledButton.icon(
-                    onPressed: _savingBatch ? null : _submitBatch,
-                    icon: const Icon(Icons.inventory_2_outlined, size: 18),
-                    label: Text(_savingBatch ? 'Saving...' : 'Log Batch'),
-                  ),
-                ],
+              Builder(
+                builder: (context) {
+                  final prodList = state.products;
+                  final activeBatchSku =
+                      (_selectedBatchSku != null &&
+                              prodList.any((p) => p.skuCode == _selectedBatchSku))
+                          ? _selectedBatchSku
+                          : (prodList.isNotEmpty ? prodList.first.skuCode : null);
+
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          SizedBox(
+                            width: 230,
+                            child: prodList.isNotEmpty
+                                ? DropdownButtonFormField<String>(
+                                    isExpanded: true,
+                                    initialValue: activeBatchSku,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Product SKU',
+                                      isDense: true,
+                                    ),
+                                    items: prodList
+                                        .map(
+                                          (p) => DropdownMenuItem(
+                                            value: p.skuCode,
+                                            child: Text('${p.skuCode} · ${p.name}'),
+                                          ),
+                                        )
+                                        .toList(),
+                                    onChanged: (v) {
+                                      setState(() {
+                                        _selectedBatchSku = v;
+                                        if (v != null) _batchSkuCtrl.text = v;
+                                      });
+                                    },
+                                  )
+                                : TextField(
+                                    controller: _batchSkuCtrl,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Product SKU',
+                                      isDense: true,
+                                    ),
+                                  ),
+                          ),
+                          SizedBox(
+                            width: 140,
+                            child: TextField(
+                              controller: _batchNoCtrl,
+                              decoration: const InputDecoration(labelText: 'Batch No', isDense: true),
+                            ),
+                          ),
+                          SizedBox(
+                            width: 110,
+                            child: TextField(
+                              controller: _qtyCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(labelText: 'Stock Qty', isDense: true),
+                            ),
+                          ),
+                          SizedBox(
+                            width: 205,
+                            child: DropdownButtonFormField<String>(
+                              isExpanded: true,
+                              initialValue: _selectedStorage,
+                              decoration: const InputDecoration(
+                                labelText: 'Storage Condition',
+                                isDense: true,
+                              ),
+                              items: _storageOptions
+                                  .map((st) => DropdownMenuItem(value: st, child: Text(st)))
+                                  .toList(),
+                              onChanged: (v) {
+                                if (v != null) setState(() => _selectedStorage = v);
+                              },
+                            ),
+                          ),
+                          SizedBox(
+                            width: 155,
+                            child: TextField(
+                              controller: _mfgCtrl,
+                              decoration: InputDecoration(
+                                labelText: 'Mfg Date',
+                                isDense: true,
+                                suffixIcon: IconButton(
+                                  tooltip: 'Pick Mfg Date',
+                                  onPressed: () => _pickDate(_mfgCtrl, allowFuture: false),
+                                  icon: const Icon(Icons.calendar_today_outlined, size: 16),
+                                ),
+                              ),
+                            ),
+                          ),
+                          SizedBox(
+                            width: 155,
+                            child: TextField(
+                              controller: _expCtrl,
+                              decoration: InputDecoration(
+                                labelText: 'Expiry Date',
+                                isDense: true,
+                                suffixIcon: IconButton(
+                                  tooltip: 'Pick Expiry Date',
+                                  onPressed: () => _pickDate(_expCtrl),
+                                  icon: const Icon(Icons.event_outlined, size: 16),
+                                ),
+                              ),
+                            ),
+                          ),
+                          SizedBox(
+                            width: 95,
+                            child: TextField(
+                              controller: _burnCtrl,
+                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                              decoration: const InputDecoration(labelText: 'Burn/Day', isDense: true),
+                            ),
+                          ),
+                          FilledButton.icon(
+                            onPressed: _savingBatch ? null : _submitBatch,
+                            icon: const Icon(Icons.inventory_2_outlined, size: 18),
+                            label: Text(_savingBatch ? 'Saving...' : 'Log Batch'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          const Text(
+                            'Quick Qty:',
+                            style: TextStyle(fontSize: 11, color: PharmaLeadColors.textSecondary),
+                          ),
+                          ActionChip(
+                            label: const Text('+100', style: TextStyle(fontSize: 11)),
+                            onPressed: () => _incrementStockQty(100),
+                          ),
+                          ActionChip(
+                            label: const Text('+500', style: TextStyle(fontSize: 11)),
+                            onPressed: () => _incrementStockQty(500),
+                          ),
+                          ActionChip(
+                            label: const Text('+1000', style: TextStyle(fontSize: 11)),
+                            onPressed: () => _incrementStockQty(1000),
+                          ),
+                          const SizedBox(width: 8),
+                          const Text(
+                            'Expiry Preset:',
+                            style: TextStyle(fontSize: 11, color: PharmaLeadColors.textSecondary),
+                          ),
+                          ActionChip(
+                            label: const Text('+30 Days', style: TextStyle(fontSize: 11)),
+                            onPressed: () => _setExpiryOffset(30),
+                          ),
+                          ActionChip(
+                            label: const Text('+90 Days', style: TextStyle(fontSize: 11)),
+                            onPressed: () => _setExpiryOffset(90),
+                          ),
+                          ActionChip(
+                            label: const Text('+6 Months', style: TextStyle(fontSize: 11)),
+                            onPressed: () => _setExpiryOffset(180),
+                          ),
+                          ActionChip(
+                            label: const Text('+1 Year', style: TextStyle(fontSize: 11)),
+                            onPressed: () => _setExpiryOffset(365),
+                          ),
+                        ],
+                      ),
+                    ],
+                  );
+                },
               ),
               if (_batchFeedback != null) ...[
                 const SizedBox(height: 8),
