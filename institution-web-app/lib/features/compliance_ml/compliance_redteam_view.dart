@@ -58,7 +58,8 @@ class _ComplianceRedTeamViewState extends ConsumerState<ComplianceRedTeamView> {
             children: [
               const SectionHeader(
                 icon: Icons.security_outlined,
-                title: 'UCPMP 2024 & SCHEDULE-J DETERMINISTIC RED-TEAM SANDBOX',
+                title: 'Marketing Message Safety Check',
+                subtitle: 'Test draft messages for legal compliance (no off-label or cure claims) before sending.',
                 accentColor: PharmaLeadColors.warmWarning,
               ),
               const SizedBox(height: 12),

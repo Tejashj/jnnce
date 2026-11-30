@@ -146,7 +146,7 @@ void main() {
     );
     expect(find.text('My Territory'), findsOneWidget);
     expect(find.text('Capture Hub'), findsOneWidget);
-    expect(find.text('Sync & Quotas'), findsOneWidget);
+    expect(find.text('Offline Sync & Limits'), findsOneWidget);
     expect(find.text('Peer Cases'), findsNothing);
     expect(find.text('Command Center'), findsNothing);
   });

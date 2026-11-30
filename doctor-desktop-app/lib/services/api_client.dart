@@ -238,4 +238,46 @@ class DoctorApiClient {
     final resp = await _dio.get('/api/safety/events');
     return Map<String, dynamic>.from(resp.data as Map);
   }
+
+  Future<Map<String, dynamic>> checkDrugInteractions({
+    required List<dynamic> medicines,
+    String ageGroup = 'adult_18_64',
+    bool isPregnant = false,
+    List<String> comorbidities = const [],
+  }) async {
+    final resp = await _dio.post(
+      '/api/clinical/interaction-check',
+      data: {
+        'medicines': medicines,
+        'age_group': ageGroup,
+        'is_pregnant': isPregnant,
+        'comorbidities': comorbidities,
+      },
+    );
+    return Map<String, dynamic>.from(resp.data as Map);
+  }
+
+  Future<Map<String, dynamic>> saveDoctorEncounter(Map<String, dynamic> payload) async {
+    final resp = await _dio.post('/api/doctor/encounters', data: payload);
+    return Map<String, dynamic>.from(resp.data as Map);
+  }
+
+  Future<List<Map<String, dynamic>>> fetchDoctorEncounters({
+    String? doctorId,
+    String? patientRef,
+    String? diagnosis,
+    String? orgId,
+  }) async {
+    final resp = await _dio.get(
+      '/api/doctor/encounters',
+      queryParameters: {
+        if (doctorId != null && doctorId.isNotEmpty) 'doctor_id': doctorId,
+        if (patientRef != null && patientRef.isNotEmpty) 'patient_ref': patientRef,
+        if (diagnosis != null && diagnosis.isNotEmpty) 'diagnosis': diagnosis,
+        if (orgId != null && orgId.isNotEmpty) 'org_id': orgId,
+      },
+    );
+    final list = (resp.data['encounters'] as List?) ?? [];
+    return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
 }

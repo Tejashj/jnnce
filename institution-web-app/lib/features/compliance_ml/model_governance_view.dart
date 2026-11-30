@@ -194,7 +194,8 @@ class _ModelGovernanceViewState extends ConsumerState<ModelGovernanceView> {
             children: [
               const SectionHeader(
                 icon: Icons.upload_file_outlined,
-                title: 'DESKTOP / WEB DROPZONE CSV IMPORTER & RECONCILIATION',
+                title: 'Bulk CSV Lead Importer',
+                subtitle: 'Upload spreadsheets of doctor or pharmacy leads to score and assign them automatically.',
                 accentColor: PharmaLeadColors.clinicalTealBright,
               ),
               const SizedBox(height: 8),

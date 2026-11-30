@@ -15,20 +15,46 @@ class DoctorDrugSafetyView extends ConsumerStatefulWidget {
 
 class _DoctorDrugSafetyViewState extends ConsumerState<DoctorDrugSafetyView> {
   final TextEditingController _searchCtrl = TextEditingController();
+  final TextEditingController _customMedCtrl = TextEditingController();
   String _trackFilter = 'All';
 
+  final List<String> _interactionMeds = [];
+  String _interactionAgeGroup = 'adult_18_64';
+  bool _interactionPregnant = false;
+  final Set<String> _interactionComorbidities = {};
+  Map<String, dynamic>? _interactionResult;
+  bool _checkingInteraction = false;
+
   static const _ageLabels = <String, String>{
-    'pediatric_0_12': 'Pediatric (0-12y)',
-    'adolescent_13_17': 'Adolescent (13-17y)',
-    'adult_18_64': 'Adult (18-64y)',
-    'geriatric_65_plus': 'Geriatric (65+)',
+    'pediatric_0_12': 'Child (0-12 yrs)',
+    'adolescent_13_17': 'Teen (13-17 yrs)',
+    'adult_18_64': 'Adult (18-64 yrs)',
+    'geriatric_65_plus': 'Senior (65+ yrs)',
     'pregnancy': 'Pregnancy',
   };
 
   @override
   void dispose() {
     _searchCtrl.dispose();
+    _customMedCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _runMultiDrugCheck() async {
+    if (_interactionMeds.isEmpty) return;
+    setState(() => _checkingInteraction = true);
+    try {
+      final res = await ref.read(doctorAppProvider.notifier).checkInteractions(
+            medicines: _interactionMeds,
+            ageGroup: _interactionAgeGroup,
+            isPregnant: _interactionPregnant,
+            comorbidities: _interactionComorbidities.toList(),
+          );
+      if (mounted) setState(() => _interactionResult = res);
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _checkingInteraction = false);
+    }
   }
 
   Color _verdictColor(String verdict) {
@@ -185,37 +211,207 @@ class _DoctorDrugSafetyViewState extends ConsumerState<DoctorDrugSafetyView> {
           p.therapeuticCategory.toLowerCase().contains(query);
     }).toList();
 
+    final ddAlerts = ((_interactionResult?['alerts'] as List?) ?? [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+    final ddCritical = _interactionResult?['has_critical_conflict'] == true;
+
     return RefreshIndicator(
       onRefresh: () => ref.read(doctorAppProvider.notifier).refreshData(),
       child: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          Row(
-            children: [
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          GlassCard(
+            padding: const EdgeInsets.all(14),
+            borderColor: PharmaLeadColors.clinicalTeal.withValues(alpha: 0.45),
+            child: SectionHeader(
+              icon: Icons.medication_outlined,
+              title: 'Drug & Dose Check',
+              subtitle:
+                  'How this works: Check whether 2 or more medicines conflict with each other, verify age & pregnancy safety, and review clear explanations for every hospital medicine.',
+              accentColor: PharmaLeadColors.clinicalTealBright,
+              trailing: OutlinedButton.icon(
+                onPressed: () => ref.read(doctorAppProvider.notifier).refreshData(),
+                icon: const Icon(Icons.refresh, size: 16),
+                label: const Text('Refresh Medicines'),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // Multi-Drug Interaction Checker
+          GlassCard(
+            borderColor: ddCritical
+                ? PharmaLeadColors.hotCritical.withValues(alpha: 0.65)
+                : PharmaLeadColors.infoSky.withValues(alpha: 0.45),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SectionHeader(
+                  icon: Icons.compare_arrows_outlined,
+                  title: 'Check Multiple Medicines Together',
+                  subtitle:
+                      'Pick hospital medicines or type any drug the patient already takes to check for clashes and duplicate ingredients.',
+                  accentColor: PharmaLeadColors.infoSky,
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Text(
-                      'Drug Composition & Age-Group Safety Matrix',
-                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
-                    ),
-                    SizedBox(height: 4),
-                    Text(
-                      'Formulary monograph lookup: active composition, Schedule H/H1/X rules, pediatric/geriatric/pregnancy verdicts & contraindications.',
-                      style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
+                    ...state.products.map(
+                      (p) => ActionChip(
+                        label: Text('+ ${p.name}', style: const TextStyle(fontSize: 11)),
+                        onPressed: () {
+                          if (!_interactionMeds.contains(p.name)) {
+                            setState(() => _interactionMeds.add(p.name));
+                          }
+                        },
+                      ),
                     ),
                   ],
                 ),
-              ),
-              OutlinedButton.icon(
-                onPressed: () => ref.read(doctorAppProvider.notifier).refreshData(),
-                icon: const Icon(Icons.refresh, size: 16),
-                label: const Text('Refresh Formulary'),
-              ),
-            ],
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _customMedCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Add another medicine or ingredient (e.g. Warfarin, Ciprofloxacin)',
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton(
+                      onPressed: () {
+                        final txt = _customMedCtrl.text.trim();
+                        if (txt.isNotEmpty) {
+                          setState(() {
+                            _interactionMeds.add(txt);
+                            _customMedCtrl.clear();
+                          });
+                        }
+                      },
+                      child: const Text('Add'),
+                    ),
+                  ],
+                ),
+                if (_interactionMeds.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: _interactionMeds
+                        .map(
+                          (m) => InputChip(
+                            label: Text(m, style: const TextStyle(fontSize: 11)),
+                            onDeleted: () => setState(() => _interactionMeds.remove(m)),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    SizedBox(
+                      width: 210,
+                      child: DropdownButtonFormField<String>(
+                        isExpanded: true,
+                        initialValue: _interactionAgeGroup,
+                        decoration: const InputDecoration(labelText: 'Patient Age Group', isDense: true),
+                        items: _ageLabels.entries
+                            .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) setState(() => _interactionAgeGroup = v);
+                        },
+                      ),
+                    ),
+                    FilterChip(
+                      label: const Text('Pregnant'),
+                      selected: _interactionPregnant,
+                      onSelected: (v) => setState(() => _interactionPregnant = v),
+                    ),
+                    FilterChip(
+                      label: const Text('Kidney Issue (Renal)'),
+                      selected: _interactionComorbidities.contains('Renal Impairment'),
+                      onSelected: (v) => setState(() {
+                        if (v) {
+                          _interactionComorbidities.add('Renal Impairment');
+                        } else {
+                          _interactionComorbidities.remove('Renal Impairment');
+                        }
+                      }),
+                    ),
+                    FilterChip(
+                      label: const Text('Liver Issue (Hepatic)'),
+                      selected: _interactionComorbidities.contains('Hepatic Impairment'),
+                      onSelected: (v) => setState(() {
+                        if (v) {
+                          _interactionComorbidities.add('Hepatic Impairment');
+                        } else {
+                          _interactionComorbidities.remove('Hepatic Impairment');
+                        }
+                      }),
+                    ),
+                    FilledButton.icon(
+                      onPressed:
+                          (_interactionMeds.isEmpty || _checkingInteraction) ? null : _runMultiDrugCheck,
+                      icon: const Icon(Icons.verified_user_outlined, size: 18),
+                      label: Text(_checkingInteraction ? 'Checking...' : 'Check Interactions'),
+                    ),
+                  ],
+                ),
+                if (_interactionResult != null) ...[
+                  const SizedBox(height: 12),
+                  GlassCard(
+                    padding: const EdgeInsets.all(12),
+                    borderColor: ddAlerts.isEmpty
+                        ? PharmaLeadColors.compliantGreen
+                        : (ddCritical ? PharmaLeadColors.hotCritical : PharmaLeadColors.warmWarning),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _interactionResult!['safety_summary']?.toString() ?? '',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: ddAlerts.isEmpty
+                                ? PharmaLeadColors.compliantGreen
+                                : (ddCritical
+                                    ? PharmaLeadColors.hotCritical
+                                    : PharmaLeadColors.warmWarning),
+                          ),
+                        ),
+                        if (ddAlerts.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          ...ddAlerts.map(
+                            (al) => Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: Text(
+                                '• [${al['severity']}] ${al['title']}: ${al['plain_english_advice']}',
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
-          const SizedBox(height: 16),
+
+          const SizedBox(height: 18),
           Row(
             children: [
               Expanded(
@@ -224,8 +420,7 @@ class _DoctorDrugSafetyViewState extends ConsumerState<DoctorDrugSafetyView> {
                   onChanged: (_) => setState(() {}),
                   decoration: const InputDecoration(
                     prefixIcon: Icon(Icons.search),
-                    hintText: 'Search by molecule, brand name, SKU code, or specialty...',
-                    border: OutlineInputBorder(),
+                    hintText: 'Search single medicine by brand name, active ingredient, or specialty...',
                     isDense: true,
                   ),
                 ),
@@ -234,8 +429,8 @@ class _DoctorDrugSafetyViewState extends ConsumerState<DoctorDrugSafetyView> {
               SegmentedButton<String>(
                 segments: const [
                   ButtonSegment(value: 'All', label: Text('All')),
-                  ButtonSegment(value: 'Rx', label: Text('Rx')),
-                  ButtonSegment(value: 'OTC', label: Text('OTC')),
+                  ButtonSegment(value: 'Rx', label: Text('Prescription Only')),
+                  ButtonSegment(value: 'OTC', label: Text('Over-the-Counter')),
                 ],
                 selected: {_trackFilter},
                 onSelectionChanged: (s) => setState(() => _trackFilter = s.first),
@@ -244,18 +439,13 @@ class _DoctorDrugSafetyViewState extends ConsumerState<DoctorDrugSafetyView> {
           ),
           const SizedBox(height: 16),
           if (filtered.isEmpty)
-            Container(
+            GlassCard(
               padding: const EdgeInsets.all(22),
-              decoration: BoxDecoration(
-                color: const Color(0xFF0D131E),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: const Color(0xFF1F2A3C)),
-              ),
               child: Text(
                 state.products.isEmpty
-                    ? 'No medicines registered in ${state.activeOrgName.isNotEmpty ? state.activeOrgName : 'this clinical workspace'} yet.'
-                    : 'No medicines matched your current search or Rx/OTC filter.',
-                style: const TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
+                    ? 'No medicines have been added to ${state.activeOrgName.isNotEmpty ? state.activeOrgName : 'this hospital workspace'} yet.'
+                    : 'No medicines matched your current search or prescription filter.',
+                style: const TextStyle(fontSize: 12, color: PharmaLeadColors.textSecondary),
               ),
             )
           else

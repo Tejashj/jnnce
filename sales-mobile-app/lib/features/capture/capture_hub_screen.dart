@@ -169,8 +169,8 @@ class _CaptureHubScreenState extends ConsumerState<CaptureHubScreen> {
             children: [
               const SectionHeader(
                 icon: Icons.document_scanner_outlined,
-                title: 'Zero-Typing Camera & Invoice OCR',
-                subtitle: 'Scan visiting cards, conference badges, or distributor invoices',
+                title: 'Scan Business Card or Invoice',
+                subtitle: 'Snap a photo of a visiting card or pharmacy bill to auto-create a lead without typing.',
               ),
               const SizedBox(height: 12),
               TextField(

@@ -126,15 +126,15 @@ class _SyncQuotasScreenState extends ConsumerState<SyncQuotasScreen> {
           const SizedBox(height: 18),
           const SectionHeader(
             icon: Icons.verified_user_outlined,
-            title: 'UCPMP 2024 Sample Quotas',
-            subtitle: 'Statutory cap: max 12 packs / year per prescriber',
+            title: 'Annual Starter-Pack Limits',
+            subtitle: 'Legal limit: at most 12 free packs per doctor per year.',
             accentColor: PharmaLeadColors.signalOrange,
           ),
           const SizedBox(height: 12),
           if (rxLeads.isEmpty)
             const GlassCard(
               child: Text(
-                'No Rx prescriber accounts assigned yet.',
+                'No hospital or clinic doctor leads are assigned to you yet.',
                 style: TextStyle(fontSize: 12, color: PharmaLeadColors.textSecondary),
               ),
             )

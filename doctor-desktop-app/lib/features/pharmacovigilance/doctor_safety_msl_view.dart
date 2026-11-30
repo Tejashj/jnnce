@@ -31,6 +31,27 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
   String? _attachedFilename;
   bool _submittingMsl = false;
   String? _mslFeedback;
+  int? _lastPrefillNonce;
+
+  void _consumePrefillIfAny(DoctorAppState state) {
+    final pre = state.safetyPrefill;
+    if (pre == null) return;
+    final nonce = pre['_seedNonce'] as int?;
+    if (nonce != null && nonce == _lastPrefillNonce) return;
+    _lastPrefillNonce = nonce;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      setState(() {
+        if (pre['product_id'] != null) _adrProductId = pre['product_id'].toString();
+        if (pre['age_group'] != null) _adrAgeGroup = pre['age_group'].toString();
+        if (pre['adr_notes'] != null) _adrNotesCtrl.text = pre['adr_notes'].toString();
+        if (pre['product_code'] != null) _mslSkuCode = pre['product_code'].toString();
+        if (pre['question'] != null) _mslQuestionCtrl.text = pre['question'].toString();
+        if (pre['case_notes'] != null) _mslCaseNotesCtrl.text = pre['case_notes'].toString();
+      });
+      ref.read(doctorAppProvider.notifier).clearSafetyPrefill();
+    });
+  }
 
   @override
   void dispose() {
@@ -136,6 +157,7 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(doctorAppProvider);
+    _consumePrefillIfAny(state);
     final products = state.products;
     final adrs = ((state.safetyEvents['adrs'] as List?) ?? [])
         .map((e) => Map<String, dynamic>.from(e as Map))
@@ -158,11 +180,16 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
       child: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          const SectionHeader(
-            icon: Icons.health_and_safety_outlined,
-            title: 'Pharmacovigilance ADR & MSL Desk',
-            subtitle: 'Report adverse drug reactions or route scientific queries to MSLs',
-            accentColor: PharmaLeadColors.signalOrange,
+          GlassCard(
+            padding: const EdgeInsets.all(14),
+            borderColor: PharmaLeadColors.signalOrange.withValues(alpha: 0.45),
+            child: const SectionHeader(
+              icon: Icons.health_and_safety_outlined,
+              title: 'Side Effects & Medical Q&A',
+              subtitle:
+                  'How this works: Report any unexpected patient reaction to our safety team for immediate review, or ask our medical specialists about dosing, safety, and research data.',
+              accentColor: PharmaLeadColors.signalOrange,
+            ),
           ),
           const SizedBox(height: 16),
           LayoutBuilder(
@@ -289,7 +316,8 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
         children: [
           const SectionHeader(
             icon: Icons.report_problem_outlined,
-            title: 'PHARMACOVIGILANCE ADR REPORT',
+            title: 'Report a Patient Side Effect',
+            subtitle: 'Severe reports are sent immediately to our safety team.',
             accentColor: PharmaLeadColors.hotCritical,
           ),
           const SizedBox(height: 12),
@@ -298,7 +326,7 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
               isExpanded: true,
               initialValue: selectedProdId,
               decoration: const InputDecoration(
-                labelText: 'Suspect Product',
+                labelText: 'Medicine Taken by Patient',
                 isDense: true,
               ),
               items: products
@@ -315,13 +343,13 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
                   isExpanded: true,
                   initialValue: _adrSeverity,
                   decoration: const InputDecoration(
-                    labelText: 'Severity',
+                    labelText: 'How serious is the reaction?',
                     isDense: true,
                   ),
                   items: const [
                     DropdownMenuItem(value: 'Mild', child: Text('Mild')),
                     DropdownMenuItem(value: 'Moderate', child: Text('Moderate')),
-                    DropdownMenuItem(value: 'Severe', child: Text('Severe (Escalate)')),
+                    DropdownMenuItem(value: 'Severe', child: Text('Severe (Urgent Review)')),
                   ],
                   onChanged: (v) {
                     if (v != null) setState(() => _adrSeverity = v);
@@ -334,14 +362,14 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
                   isExpanded: true,
                   initialValue: _adrAgeGroup,
                   decoration: const InputDecoration(
-                    labelText: 'Cohort',
+                    labelText: 'Patient Age Group',
                     isDense: true,
                   ),
                   items: const [
-                    DropdownMenuItem(value: 'pediatric_0_12', child: Text('Pediatric')),
-                    DropdownMenuItem(value: 'adult_18_64', child: Text('Adult')),
-                    DropdownMenuItem(value: 'geriatric_65_plus', child: Text('Geriatric')),
-                    DropdownMenuItem(value: 'pregnancy', child: Text('Pregnancy')),
+                    DropdownMenuItem(value: 'pediatric_0_12', child: Text('Child (0-12 yrs)')),
+                    DropdownMenuItem(value: 'adult_18_64', child: Text('Adult (18-64 yrs)')),
+                    DropdownMenuItem(value: 'geriatric_65_plus', child: Text('Senior (65+ yrs)')),
+                    DropdownMenuItem(value: 'pregnancy', child: Text('Pregnant')),
                   ],
                   onChanged: (v) {
                     if (v != null) setState(() => _adrAgeGroup = v);
@@ -355,7 +383,7 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
             controller: _symptomsCtrl,
             maxLines: 2,
             decoration: const InputDecoration(
-              labelText: 'Observed Adverse Reaction Symptoms',
+              labelText: 'Describe Side Effect Symptoms',
               isDense: true,
             ),
           ),
@@ -363,7 +391,7 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
           TextField(
             controller: _adrNotesCtrl,
             decoration: const InputDecoration(
-              labelText: 'Concomitant Medications / Notes',
+              labelText: 'Other medicines the patient is currently taking',
               isDense: true,
             ),
           ),
@@ -372,7 +400,7 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
             style: FilledButton.styleFrom(backgroundColor: PharmaLeadColors.hotCritical),
             onPressed: _submittingAdr ? null : () => _submitAdr(state),
             icon: const Icon(Icons.report_problem_outlined, size: 18),
-            label: Text(_submittingAdr ? 'Reporting ADR...' : 'Submit Pharmacovigilance ADR'),
+            label: Text(_submittingAdr ? 'Submitting Report...' : 'Submit Side-Effect Report'),
           ),
           if (_adrFeedback != null) ...[
             const SizedBox(height: 8),
@@ -395,7 +423,8 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
         children: [
           const SectionHeader(
             icon: Icons.science_outlined,
-            title: 'MEDICAL SCIENCE LIAISON (MSL) INQUIRY',
+            title: 'Ask Our Medical Research Team',
+            subtitle: 'Get evidence-based answers on dosing, pregnancy, or organ function.',
             accentColor: PharmaLeadColors.infoSky,
           ),
           const SizedBox(height: 12),
@@ -404,7 +433,7 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
               isExpanded: true,
               initialValue: selectedSku,
               decoration: const InputDecoration(
-                labelText: 'Molecule / SKU Context',
+                labelText: 'Medicine / Product Topic',
                 isDense: true,
               ),
               items: products
@@ -420,7 +449,7 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
             controller: _mslQuestionCtrl,
             maxLines: 2,
             decoration: const InputDecoration(
-              labelText: 'Scientific / Clinical Question for MSL',
+              labelText: 'Your Clinical or Dosing Question',
               isDense: true,
             ),
           ),
@@ -429,7 +458,7 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
             controller: _mslCaseNotesCtrl,
             maxLines: 3,
             decoration: const InputDecoration(
-              labelText: 'Anonymized Case Summary (optional)',
+              labelText: 'Patient details (do not include patient name)',
               isDense: true,
             ),
           ),
@@ -439,7 +468,7 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
               OutlinedButton.icon(
                 onPressed: _attachLocalCaseFile,
                 icon: const Icon(Icons.attach_file, size: 16),
-                label: const Text('Attach Anonymized .txt/.csv'),
+                label: const Text('Attach Anonymized Notes (.txt/.csv)'),
               ),
               const SizedBox(width: 8),
               if (_attachedFilename != null)
@@ -459,7 +488,7 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
           FilledButton.icon(
             onPressed: _submittingMsl ? null : () => _submitMsl(state),
             icon: const Icon(Icons.send_outlined, size: 18),
-            label: Text(_submittingMsl ? 'Routing to MSL...' : 'Route Inquiry to Medical Affairs'),
+            label: Text(_submittingMsl ? 'Sending Question...' : 'Send Question to Medical Team'),
           ),
           if (_mslFeedback != null) ...[
             const SizedBox(height: 8),

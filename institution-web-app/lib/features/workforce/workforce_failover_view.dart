@@ -237,7 +237,8 @@ class _WorkforceFailoverViewState extends ConsumerState<WorkforceFailoverView> {
       children: [
         SectionHeader(
           icon: Icons.groups_outlined,
-          title: 'FIELD WORKFORCE (${reps.length} registered)',
+          title: 'Sales Team & Leave (${reps.length} registered)',
+          subtitle: 'Manage field reps, monitor capacity, and toggle availability to auto-reroute leads when someone is on leave.',
           accentColor: PharmaLeadColors.textSecondary,
           trailing: FilledButton.icon(
             onPressed: _showAddRepDialog,

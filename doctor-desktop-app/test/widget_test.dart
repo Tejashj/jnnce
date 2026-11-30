@@ -89,10 +89,10 @@ void main() {
       ),
     );
 
-    expect(find.text('Peer Cases'), findsOneWidget);
-    expect(find.text('Drug Safety'), findsOneWidget);
-    expect(find.text('Samples (UCPMP)'), findsOneWidget);
-    expect(find.text('ADR & MSL Desk'), findsOneWidget);
+    expect(find.text('Treat Patient (Rx)'), findsOneWidget);
+    expect(find.text('Patient History'), findsOneWidget);
+    expect(find.text('Drug & Dose Check'), findsOneWidget);
+    expect(find.text('Side Effects & Q&A'), findsOneWidget);
     expect(find.text('My Territory'), findsNothing);
     expect(find.text('Command Center'), findsNothing);
   });

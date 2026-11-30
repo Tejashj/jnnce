@@ -89,13 +89,13 @@ void main() {
       ),
     );
 
-    expect(find.text('Command Center'), findsOneWidget);
-    expect(find.text('Pipeline Manager'), findsOneWidget);
-    expect(find.text('Safety & Stock'), findsOneWidget);
-    expect(find.text('KOL & Stockout'), findsOneWidget);
-    expect(find.text('Workforce & Failover'), findsOneWidget);
-    expect(find.text('Compliance & ADR'), findsOneWidget);
-    expect(find.text('Model & Dropzone'), findsOneWidget);
+    expect(find.text('Overview'), findsOneWidget);
+    expect(find.text('Leads & Pipeline'), findsOneWidget);
+    expect(find.text('Medicines & Stock'), findsOneWidget);
+    expect(find.text('Hospital Network & Alerts'), findsOneWidget);
+    expect(find.text('Sales Team & Leave'), findsOneWidget);
+    expect(find.text('Safety & Rules'), findsOneWidget);
+    expect(find.text('AI & Bulk Import'), findsOneWidget);
     expect(find.text('My Territory'), findsNothing);
     expect(find.text('Samples (UCPMP)'), findsNothing);
   });

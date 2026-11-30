@@ -70,7 +70,8 @@ class _KolStockoutViewState extends ConsumerState<KolStockoutView> {
             children: [
               const SectionHeader(
                 icon: Icons.radar,
-                title: '2 KM MICRO-CLUSTER PHARMACY STOCKOUT RADAR',
+                title: 'Nearby Pharmacy Shortage Alerts (2 km)',
+                subtitle: 'Report out-of-stock pharmacies to alert nearby field reps immediately.',
                 accentColor: PharmaLeadColors.hotCritical,
               ),
               const SizedBox(height: 12),

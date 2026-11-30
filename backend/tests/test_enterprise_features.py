@@ -1041,6 +1041,172 @@ class TestEnterpriseFeatures(unittest.TestCase):
         self.assertTrue((helm_dir / "templates" / "backend.yaml").is_file())
         self.assertTrue((helm_dir / "templates" / "cronjob-ingress.yaml").is_file())
 
+    def test_patient_encounters_ddi_safety_and_prometheus_metrics(self) -> None:
+        org = self.client.post(
+            "/api/auth/org-signup",
+            json={
+                "name": "ClinicRx Hospital",
+                "license_no": "DL-KA-2026-7788",
+                "firebase_id_token": "dev:uid-clinic-01:admin@clinicrx.in",
+            },
+        ).json()
+        org_id = org["org_id"]
+        org_code = org["org_code"]
+        headers = {"X-Org-ID": org_id}
+
+        doc = self.client.post(
+            "/api/auth/doctor-register",
+            json={
+                "firebase_id_token": "dev:uid-doc-rx:dr.sanjay@clinicrx.in",
+                "name": "Dr. Sanjay Hegde",
+                "kmc_reg_no": "KMC-71234",
+                "specialty": "Cardiology",
+                "seniority": "Senior_KOL",
+                "hospital_name": "ClinicRx Heart Institute",
+                "org_id": org_code,
+            },
+        ).json()
+        doc_id = doc["doctor_id"]
+
+        safe_prod = self.client.post(
+            "/api/products/register",
+            headers=headers,
+            json={
+                "sku_code": "RX-AML-5",
+                "name": "AmloSafe 5mg",
+                "composition": "Amlodipine Besilate 5mg",
+                "track_type": "Rx",
+                "rx_required": True,
+                "target_age_groups": ["adult_18_64", "geriatric_65_plus"],
+                "ucpcp_annual_sample_cap": 12,
+            },
+        ).json()["product"]
+
+        statin_prod = self.client.post(
+            "/api/products/register",
+            headers=headers,
+            json={
+                "sku_code": "RX-ATOR-10",
+                "name": "AtorvaPlus 10mg",
+                "composition": "Atorvastatin Calcium 10mg",
+                "track_type": "Rx",
+                "rx_required": True,
+                "target_age_groups": ["adult_18_64"],
+            },
+        ).json()["product"]
+
+        # 1. Drug-drug interaction + duplicate ingredient + organ comorbidity check
+        ddi = self.client.post(
+            "/api/clinical/interaction-check",
+            headers=headers,
+            json={
+                "medicines": [
+                    safe_prod["id"],
+                    "Ibuprofen 400mg",
+                    "Warfarin 5mg",
+                    "Ibuprofen 200mg",
+                ],
+                "age_group": "geriatric_65_plus",
+                "comorbidities": ["Renal Impairment"],
+            },
+        )
+        self.assertEqual(ddi.status_code, 200)
+        ddi_json = ddi.json()
+        self.assertTrue(ddi_json["has_critical_conflict"])
+        alert_types = {a["type"] for a in ddi_json["alerts"]}
+        self.assertIn("DDI", alert_types)
+        self.assertIn("Duplicate_Ingredient", alert_types)
+        self.assertIn("Comorbidity", alert_types)
+
+        # 2. Encounter rejects pregnancy-contraindicated medicine (Atorvastatin)
+        blocked_preg = self.client.post(
+            "/api/doctor/encounters",
+            headers=headers,
+            json={
+                "doctor_id": doc_id,
+                "patient_ref": "PT-PREG-01",
+                "patient_age": 29,
+                "is_pregnant": True,
+                "diagnosis": "Hyperlipidemia",
+                "prescribed_items": [
+                    {
+                        "product_id": statin_prod["id"],
+                        "sku_code": statin_prod["sku_code"],
+                        "name": statin_prod["name"],
+                    }
+                ],
+            },
+        )
+        self.assertEqual(blocked_preg.status_code, 422)
+
+        # 3. Valid encounter with starter packs succeeds, then >12-pack cumulative cap blocks
+        ok_enc = self.client.post(
+            "/api/doctor/encounters",
+            headers=headers,
+            json={
+                "doctor_id": doc_id,
+                "patient_ref": "PT-CARDIO-99",
+                "patient_age": 68,
+                "comorbidities": ["Hypertension"],
+                "vitals": {"bp": "152/94", "pulse": "78"},
+                "chief_complaint": "Morning headache",
+                "diagnosis": "Essential Hypertension",
+                "ongoing_medications": ["Atenolol 50mg"],
+                "prescribed_items": [
+                    {
+                        "product_id": safe_prod["id"],
+                        "sku_code": safe_prod["sku_code"],
+                        "name": safe_prod["name"],
+                        "dose": "5mg",
+                        "frequency": "Once daily",
+                        "duration_days": 14,
+                        "trial_pack_packs": 10,
+                        "trial_pack_courses": 2,
+                    }
+                ],
+                "status": "Signed",
+            },
+        )
+        self.assertEqual(ok_enc.status_code, 200)
+        enc_body = ok_enc.json()
+        self.assertTrue(enc_body["saved"])
+        self.assertEqual(enc_body["trial_packs_dispensed"][0]["remaining_packs"], 2)
+
+        cap_exceed = self.client.post(
+            "/api/doctor/encounters",
+            headers=headers,
+            json={
+                "doctor_id": doc_id,
+                "patient_ref": "PT-CARDIO-100",
+                "patient_age": 55,
+                "diagnosis": "Essential Hypertension",
+                "prescribed_items": [
+                    {
+                        "product_id": safe_prod["id"],
+                        "sku_code": safe_prod["sku_code"],
+                        "name": safe_prod["name"],
+                        "trial_pack_packs": 3,
+                        "trial_pack_courses": 1,
+                    }
+                ],
+            },
+        )
+        self.assertEqual(cap_exceed.status_code, 422)
+
+        hist = self.client.get(
+            "/api/doctor/encounters",
+            headers=headers,
+            params={"patient_ref": "PT-CARDIO-99"},
+        )
+        self.assertEqual(hist.status_code, 200)
+        self.assertEqual(hist.json()["count"], 1)
+        self.assertEqual(hist.json()["encounters"][0]["diagnosis"], "Essential Hypertension")
+
+        metrics = self.client.get("/metrics")
+        self.assertEqual(metrics.status_code, 200)
+        self.assertIn("pharmalead_encounters_total", metrics.text)
+        self.assertIn("pharmalead_ml_roc_auc", metrics.text)
+
 
 if __name__ == "__main__":
     unittest.main()

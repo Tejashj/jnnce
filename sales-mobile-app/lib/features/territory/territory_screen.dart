@@ -82,10 +82,10 @@ class TerritoryScreen extends ConsumerWidget {
               children: [
                 SectionHeader(
                   icon: Icons.my_location,
-                  title: 'Field Track & GPS Check-In',
+                  title: 'My Territory & Check-In',
                   subtitle: state.repTerritory.isNotEmpty
-                      ? 'Territory: ${state.repTerritory}'
-                      : 'Select clinical or trade track',
+                      ? 'Showing your assigned leads in ${state.repTerritory}.'
+                      : 'Switch between doctor visits (Rx) and pharmacy visits (OTC).',
                   trailing: TextButton.icon(
                     onPressed: notifier.refreshGpsCoordinates,
                     icon: const Icon(Icons.refresh, size: 14),

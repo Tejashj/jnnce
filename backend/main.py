@@ -22,7 +22,7 @@ import hashlib
 import httpx
 from fastapi import FastAPI, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
 from backend.database.dual_store import DualStore
@@ -35,6 +35,8 @@ from backend.ml.inference_engine import (
     reload_model_artifacts,
 )
 from backend.services.clinical_peer_engine import (
+    _check_product_safety_for_age_group,
+    check_drug_interactions,
     log_clinical_case_prescription,
     recommend_for_junior_doctor,
 )
@@ -51,7 +53,10 @@ from backend.services.dedup_and_enrich import (
     merge_lead_signals,
     normalize_taxonomy,
 )
-from backend.services.drug_safety_engine import register_and_evaluate_product
+from backend.services.drug_safety_engine import (
+    evaluate_medicine_safety,
+    register_and_evaluate_product,
+)
 from backend.services.inventory_engine import create_medicine_batch, get_inventory_status
 from backend.services.rag_copilot import (
     answer_natural_language_bi,
@@ -681,6 +686,49 @@ def health_check() -> dict[str, Any]:
         "rag_mode": "hybrid_neural_rrf",
         "ml_ensemble": "xgboost_pytorch_stacked",
     }
+
+
+@app.get("/metrics", response_class=PlainTextResponse)
+def prometheus_metrics() -> str:
+    """Expose runtime observability gauges in Prometheus text exposition format."""
+    store = get_store()
+    leads_n = len(store._select_rows("leads", {}))
+    reps_n = len(store._select_rows("sales_reps", {}))
+    prods_n = len(store._select_rows("product_catalog", {}))
+    enc_n = len(store._select_rows("patient_encounters", {}))
+    rag_n = len(store._select_rows("rag_vectors", {}))
+    adr_n = len(store._select_rows("pharmacovigilance_ae", {}))
+    comp_n = len(store._select_rows("compliance_logs", {}))
+    meta_path = ML_DIR / "model_metadata.json"
+    meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
+    roc_auc = float((meta.get("metrics") or {}).get("roc_auc") or 0.0)
+    lines = [
+        "# HELP pharmalead_leads_total Total leads persisted across tenants",
+        "# TYPE pharmalead_leads_total gauge",
+        f"pharmalead_leads_total {leads_n}",
+        "# HELP pharmalead_reps_total Total registered sales reps",
+        "# TYPE pharmalead_reps_total gauge",
+        f"pharmalead_reps_total {reps_n}",
+        "# HELP pharmalead_products_total Total evaluated medicine SKUs",
+        "# TYPE pharmalead_products_total gauge",
+        f"pharmalead_products_total {prods_n}",
+        "# HELP pharmalead_encounters_total Total patient consultation encounters",
+        "# TYPE pharmalead_encounters_total gauge",
+        f"pharmalead_encounters_total {enc_n}",
+        "# HELP pharmalead_rag_vectors_total Total neural RAG vector chunks",
+        "# TYPE pharmalead_rag_vectors_total gauge",
+        f"pharmalead_rag_vectors_total {rag_n}",
+        "# HELP pharmalead_adr_events_total Total pharmacovigilance ADR events",
+        "# TYPE pharmalead_adr_events_total gauge",
+        f"pharmalead_adr_events_total {adr_n}",
+        "# HELP pharmalead_compliance_checks_total Total compliance firewall audit entries",
+        "# TYPE pharmalead_compliance_checks_total gauge",
+        f"pharmalead_compliance_checks_total {comp_n}",
+        "# HELP pharmalead_ml_roc_auc Holdout ROC-AUC of stacked XGBoost+PyTorch model",
+        "# TYPE pharmalead_ml_roc_auc gauge",
+        f"pharmalead_ml_roc_auc {roc_auc}",
+    ]
+    return "\n".join(lines) + "\n"
 
 
 @app.post("/api/auth/org-signup")
@@ -1710,6 +1758,257 @@ def create_doctor_sample_request(
         ) from exc
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+class InteractionCheckRequest(BaseModel):
+    org_id: str | None = None
+    medicines: list[Any] = Field(..., min_length=1)
+    age_group: str = "adult_18_64"
+    is_pregnant: bool = False
+    comorbidities: list[str] = Field(default_factory=list)
+
+
+class PrescribedItemInput(BaseModel):
+    product_id: str | None = None
+    sku_code: str | None = None
+    name: str
+    composition: str | None = None
+    dose: str = "1 tablet"
+    frequency: str = "Once daily"
+    duration_days: int = Field(7, ge=1, le=365)
+    instructions: str = "After food"
+    trial_pack_packs: int = Field(0, ge=0, le=12)
+    trial_pack_courses: int = Field(1, ge=1, le=5)
+
+
+class PatientEncounterRequest(BaseModel):
+    encounter_id: str | None = None
+    org_id: str | None = None
+    doctor_id: str = Field(..., min_length=1)
+    patient_ref: str = Field(..., min_length=1)
+    patient_age: int = Field(40, ge=0, le=120)
+    age_group: str | None = None
+    is_pregnant: bool = False
+    comorbidities: list[str] = Field(default_factory=list)
+    vitals: dict[str, Any] = Field(default_factory=dict)
+    chief_complaint: str = ""
+    diagnosis: str = Field(..., min_length=1)
+    ongoing_medications: list[str] = Field(default_factory=list)
+    prescribed_items: list[PrescribedItemInput] = Field(default_factory=list)
+    clinical_notes: str = ""
+    status: str = Field("Signed", pattern="^(Draft|Signed|Follow_Up_Logged)$")
+
+
+def _infer_age_group(age: int) -> str:
+    if age <= 12:
+        return "pediatric_0_12"
+    if age <= 17:
+        return "adolescent_13_17"
+    if age >= 65:
+        return "geriatric_65_plus"
+    return "adult_18_64"
+
+
+@app.post("/api/clinical/interaction-check")
+def clinical_interaction_check(
+    req: InteractionCheckRequest,
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    store = get_store()
+    resolved_org, _, _ = _resolve_scope(store, x_org_id, None, req.org_id)
+    return check_drug_interactions(
+        store=store,
+        org_id=resolved_org,
+        medicines=req.medicines,
+        age_group=req.age_group,
+        is_pregnant=req.is_pregnant,
+        comorbidities=req.comorbidities,
+    )
+
+
+@app.post("/api/doctor/encounters")
+def save_doctor_encounter(
+    req: PatientEncounterRequest,
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    store = get_store()
+    doc = store.get_doctor(req.doctor_id)
+    resolved_org, resolved_tenant, _ = _resolve_scope(
+        store,
+        x_org_id,
+        doc["tenant_id"] if doc else DEFAULT_TENANT_ID,
+        req.org_id or (doc["org_id"] if doc else None),
+        ensure_tenant=True,
+    )
+
+    age_group = req.age_group or _infer_age_group(req.patient_age)
+    safety_cohort = "pregnancy" if req.is_pregnant else age_group
+    org_products = store._select_rows("product_catalog", {"org_id": resolved_org})
+    by_id = {str(p.get("id")): p for p in org_products}
+    by_sku = {str(p.get("sku_code", "")).upper(): p for p in org_products}
+
+    checked_rx_items: list[dict[str, Any]] = []
+    combined_for_ddi: list[Any] = list(req.ongoing_medications)
+    trial_packs_dispensed: list[dict[str, Any]] = []
+
+    for item in req.prescribed_items:
+        prod = None
+        if item.product_id and item.product_id in by_id:
+            prod = by_id[item.product_id]
+        elif item.sku_code and item.sku_code.upper() in by_sku:
+            prod = by_sku[item.sku_code.upper()]
+
+        safety_status = "Safe"
+        safety_note = "Verified suitable for patient profile."
+        if prod is not None:
+            is_safe, cohort_status, cohort_note = _check_product_safety_for_age_group(prod, safety_cohort)
+            safety_status = cohort_status
+            safety_note = cohort_note
+            if not is_safe:
+                raise HTTPException(
+                    status_code=422,
+                    detail={
+                        "blocked": True,
+                        "regulation": "CDSCO",
+                        "message": f"Safety Block: '{prod['name']}' is {cohort_status} for {safety_cohort} — {cohort_note}",
+                    },
+                )
+        else:
+            ev = evaluate_medicine_safety(
+                composition=item.composition or item.name,
+                target_age_groups=[safety_cohort],
+                rx_required=True,
+                track_type="Rx",
+                name=item.name,
+            )
+            cohort_entry = ev["age_group_suitability"].get(safety_cohort, {"status": "Safe", "note": ""})
+            safety_status = str(cohort_entry.get("status", "Safe"))
+            safety_note = str(cohort_entry.get("note", ""))
+            if ev["blocked"] or safety_status == "Contraindicated":
+                raise HTTPException(
+                    status_code=422,
+                    detail={
+                        "blocked": True,
+                        "regulation": "CDSCO",
+                        "message": f"Safety Block: '{item.name}' is {safety_status} for {safety_cohort} — {safety_note}",
+                    },
+                )
+
+        if item.trial_pack_packs > 0:
+            if prod is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Starter trial packs require a catalog medicine ID for '{item.name}'.",
+                )
+            try:
+                sample_res = validate_and_record_doctor_sample_request(
+                    store=store,
+                    tenant_id=resolved_tenant,
+                    org_id=resolved_org,
+                    doctor_id=req.doctor_id,
+                    product_id=str(prod["id"]),
+                    quantity_packs=item.trial_pack_packs,
+                    patient_course_equiv=item.trial_pack_courses,
+                    clinical_indication=req.diagnosis,
+                )
+                trial_packs_dispensed.append(
+                    {
+                        "product_id": prod["id"],
+                        "sku_code": prod["sku_code"],
+                        "product_name": prod["name"],
+                        "packs": item.trial_pack_packs,
+                        "remaining_packs": sample_res["remaining_packs"],
+                    }
+                )
+            except ComplianceBlockError as exc:
+                raise HTTPException(
+                    status_code=422,
+                    detail={
+                        "blocked": True,
+                        "regulation": exc.regulation,
+                        "violated_rules": exc.violated_rules,
+                        "message": str(exc),
+                    },
+                ) from exc
+
+        item_dict = {
+            "product_id": prod["id"] if prod else item.product_id,
+            "sku_code": prod["sku_code"] if prod else item.sku_code,
+            "name": prod["name"] if prod else item.name,
+            "composition": prod.get("composition", "") if prod else (item.composition or item.name),
+            "dose": item.dose,
+            "frequency": item.frequency,
+            "duration_days": item.duration_days,
+            "instructions": item.instructions,
+            "safety_status": safety_status,
+            "safety_note": safety_note,
+            "trial_pack_packs": item.trial_pack_packs,
+        }
+        checked_rx_items.append(item_dict)
+        combined_for_ddi.append(item_dict)
+
+    ddi_res = check_drug_interactions(
+        store=store,
+        org_id=resolved_org,
+        medicines=combined_for_ddi,
+        age_group=age_group,
+        is_pregnant=req.is_pregnant,
+        comorbidities=req.comorbidities,
+    )
+
+    enc_id = req.encounter_id or f"enc_{uuid.uuid4().hex[:12]}"
+    saved = store.upsert_patient_encounter(
+        {
+            "encounter_id": enc_id,
+            "tenant_id": resolved_tenant,
+            "org_id": resolved_org,
+            "doctor_id": req.doctor_id,
+            "patient_ref": req.patient_ref.strip(),
+            "patient_age": req.patient_age,
+            "age_group": age_group,
+            "is_pregnant": req.is_pregnant,
+            "comorbidities_json": req.comorbidities,
+            "vitals_json": req.vitals,
+            "chief_complaint": req.chief_complaint.strip(),
+            "diagnosis": req.diagnosis.strip(),
+            "ongoing_medications_json": req.ongoing_medications,
+            "prescribed_items_json": checked_rx_items,
+            "interaction_alerts_json": ddi_res["alerts"],
+            "trial_packs_dispensed_json": trial_packs_dispensed,
+            "clinical_notes": req.clinical_notes.strip(),
+            "status": req.status,
+        }
+    )
+    return {
+        "saved": True,
+        "org_id": resolved_org,
+        "encounter": saved,
+        "interaction_check": ddi_res,
+        "trial_packs_dispensed": trial_packs_dispensed,
+    }
+
+
+@app.get("/api/doctor/encounters")
+def list_doctor_encounters(
+    doctor_id: str | None = Query(None),
+    patient_ref: str | None = Query(None),
+    diagnosis: str | None = Query(None),
+    org_id: str | None = Query(None),
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    store = get_store()
+    resolved_org, _, _ = _resolve_scope(store, x_org_id, None, org_id)
+    filters: dict[str, Any] = {"org_id": resolved_org}
+    if doctor_id:
+        filters["doctor_id"] = doctor_id.strip()
+    rows = store._select_rows("patient_encounters", filters)
+    if patient_ref and patient_ref.strip():
+        needle = patient_ref.strip().lower()
+        rows = [r for r in rows if needle in str(r.get("patient_ref", "")).lower()]
+    if diagnosis and diagnosis.strip():
+        needle = diagnosis.strip().lower()
+        rows = [r for r in rows if needle in str(r.get("diagnosis", "")).lower()]
+    return {"org_id": resolved_org, "count": len(rows), "encounters": list(reversed(rows))}
 
 
 @app.post("/api/safety/adr")

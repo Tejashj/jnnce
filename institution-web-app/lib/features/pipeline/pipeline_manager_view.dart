@@ -42,6 +42,13 @@ class _PipelineManagerViewState extends ConsumerState<PipelineManagerView> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        const Padding(
+          padding: EdgeInsets.only(bottom: 12),
+          child: Text(
+            'Filter hospital and retail leads by priority, inspect AI score reasons, or reassign leads between sales reps.',
+            style: TextStyle(fontSize: 12, color: PharmaLeadColors.textSecondary),
+          ),
+        ),
         Wrap(
           spacing: 12,
           runSpacing: 12,

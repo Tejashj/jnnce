@@ -24,6 +24,10 @@ class DoctorAppState {
   final Map<String, dynamic> doctorQuotas;
   final Map<String, dynamic> safetyEvents;
   final List<Map<String, dynamic>> doctorMslInquiries;
+  final List<Map<String, dynamic>> encounters;
+  final Map<String, dynamic>? draftEncounterSeed;
+  final Map<String, dynamic>? safetyPrefill;
+  final int? pendingTabIndex;
   final String? statusBanner;
 
   const DoctorAppState({
@@ -45,6 +49,10 @@ class DoctorAppState {
     this.doctorQuotas = const {'quotas': [], 'requests': []},
     this.safetyEvents = const {'adrs': [], 'medical_inquiries': []},
     this.doctorMslInquiries = const [],
+    this.encounters = const [],
+    this.draftEncounterSeed,
+    this.safetyPrefill,
+    this.pendingTabIndex,
     this.statusBanner,
   });
 
@@ -76,6 +84,13 @@ class DoctorAppState {
     Map<String, dynamic>? doctorQuotas,
     Map<String, dynamic>? safetyEvents,
     List<Map<String, dynamic>>? doctorMslInquiries,
+    List<Map<String, dynamic>>? encounters,
+    Map<String, dynamic>? draftEncounterSeed,
+    bool clearDraftEncounterSeed = false,
+    Map<String, dynamic>? safetyPrefill,
+    bool clearSafetyPrefill = false,
+    int? pendingTabIndex,
+    bool clearPendingTabIndex = false,
     String? statusBanner,
   }) {
     return DoctorAppState(
@@ -101,6 +116,12 @@ class DoctorAppState {
       doctorQuotas: doctorQuotas ?? this.doctorQuotas,
       safetyEvents: safetyEvents ?? this.safetyEvents,
       doctorMslInquiries: doctorMslInquiries ?? this.doctorMslInquiries,
+      encounters: encounters ?? this.encounters,
+      draftEncounterSeed:
+          clearDraftEncounterSeed ? null : (draftEncounterSeed ?? this.draftEncounterSeed),
+      safetyPrefill: clearSafetyPrefill ? null : (safetyPrefill ?? this.safetyPrefill),
+      pendingTabIndex:
+          clearPendingTabIndex ? null : (pendingTabIndex ?? this.pendingTabIndex),
       statusBanner: statusBanner,
     );
   }
@@ -259,6 +280,9 @@ class DoctorAppNotifier extends StateNotifier<DoctorAppState> {
           doctorId: state.doctorId.isNotEmpty ? state.doctorId : null,
           orgId: state.activeOrgId.isNotEmpty ? state.activeOrgId : null,
         ),
+        _api.fetchDoctorEncounters(
+          orgId: state.activeOrgId.isNotEmpty ? state.activeOrgId : null,
+        ),
       ]);
       state = state.copyWith(
         products: results[0] as List<ClinicalProductItem>,
@@ -266,6 +290,7 @@ class DoctorAppNotifier extends StateNotifier<DoctorAppState> {
         safetyEvents: results[2] as Map<String, dynamic>,
         doctorQuotas: results[3] as Map<String, dynamic>,
         doctorMslInquiries: results[4] as List<Map<String, dynamic>>,
+        encounters: results[5] as List<Map<String, dynamic>>,
         isOnline: true,
       );
     } catch (_) {
@@ -349,5 +374,83 @@ class DoctorAppNotifier extends StateNotifier<DoctorAppState> {
     );
     await refreshData();
     return res;
+  }
+
+  Future<Map<String, dynamic>> checkInteractions({
+    required List<dynamic> medicines,
+    required String ageGroup,
+    bool isPregnant = false,
+    List<String> comorbidities = const [],
+  }) async {
+    return _api.checkDrugInteractions(
+      medicines: medicines,
+      ageGroup: ageGroup,
+      isPregnant: isPregnant,
+      comorbidities: comorbidities,
+    );
+  }
+
+  Future<Map<String, dynamic>> saveEncounter(Map<String, dynamic> payload) async {
+    final res = await _api.saveDoctorEncounter(payload);
+    await refreshData();
+    return res;
+  }
+
+  void openEncounterFollowUp(Map<String, dynamic> encounter) {
+    state = state.copyWith(
+      draftEncounterSeed: {
+        ...encounter,
+        '_seedNonce': DateTime.now().microsecondsSinceEpoch,
+      },
+      pendingTabIndex: 0,
+    );
+  }
+
+  void openSideEffectReport({
+    String? productId,
+    String? productName,
+    String? ageGroup,
+    String? otherMedicines,
+  }) {
+    state = state.copyWith(
+      safetyPrefill: {
+        'mode': 'adr',
+        if (productId != null) 'product_id': productId,
+        if (productName != null) 'product_name': productName,
+        if (ageGroup != null) 'age_group': ageGroup,
+        if (otherMedicines != null) 'adr_notes': otherMedicines,
+        '_seedNonce': DateTime.now().microsecondsSinceEpoch,
+      },
+      pendingTabIndex: 3,
+    );
+  }
+
+  void openMedicalQuestion({
+    String? productCode,
+    String? question,
+    String? caseSummary,
+  }) {
+    state = state.copyWith(
+      safetyPrefill: {
+        'mode': 'msl',
+        if (productCode != null) 'product_code': productCode,
+        if (question != null) 'question': question,
+        if (caseSummary != null) 'case_notes': caseSummary,
+        '_seedNonce': DateTime.now().microsecondsSinceEpoch,
+      },
+      pendingTabIndex: 3,
+    );
+  }
+
+  void clearPendingTab() {
+    state = state.copyWith(clearPendingTabIndex: true);
+  }
+
+  void clearDraftEncounterSeed() {
+    state = state.copyWith(clearDraftEncounterSeed: true);
+  }
+
+  void clearSafetyPrefill() {
+    state = state.copyWith(clearSafetyPrefill: true);
   }
 }

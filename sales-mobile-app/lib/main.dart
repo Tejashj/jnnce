@@ -203,7 +203,7 @@ class _SalesCompanionShellState extends ConsumerState<SalesCompanionShell> {
           NavigationDestination(
             icon: Icon(Icons.sync_outlined),
             selectedIcon: Icon(Icons.sync),
-            label: 'Sync & Quotas',
+            label: 'Offline Sync & Limits',
           ),
         ],
       ),

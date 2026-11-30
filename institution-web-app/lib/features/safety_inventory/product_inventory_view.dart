@@ -157,7 +157,8 @@ class _ProductInventoryViewState extends ConsumerState<ProductInventoryView> {
             children: [
               SectionHeader(
                 icon: Icons.verified_outlined,
-                title: 'MEDICINE COMPOSITION & AGE-GROUP SAFETY EVALUATOR (NLP + XAI)',
+                title: 'Medicine Age Safety Check',
+                subtitle: 'Verify which patient age groups can safely take each medicine before adding it to your catalog.',
                 accentColor: PharmaLeadColors.clinicalTealBright,
                 trailing: StatusBadge(
                   label: state.activeOrgName,

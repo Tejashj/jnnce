@@ -3,10 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'auth/doctor_auth_provider.dart';
 import 'auth/doctor_auth_screen.dart';
+import 'features/consultation/patient_consultation_view.dart';
+import 'features/consultation/patient_history_view.dart';
 import 'features/drug_safety/doctor_drug_safety_view.dart';
-import 'features/peer_cases/doctor_peer_cases_view.dart';
 import 'features/pharmacovigilance/doctor_safety_msl_view.dart';
-import 'features/samples/doctor_samples_view.dart';
 import 'services/firebase_client.dart';
 import 'theme/pharmalead_theme.dart';
 import 'theme/pharmalead_widgets.dart';
@@ -23,7 +23,7 @@ class PharmaLeadDoctorDesktopApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'PharmaLead Clinical Workstation',
+      title: 'PharmaLead MD — Clinical Decision & Safety Workstation',
       debugShowCheckedModeBanner: false,
       theme: PharmaLeadTheme.darkTheme,
       home: const DoctorWorkstationShell(),
@@ -88,10 +88,19 @@ class _DoctorWorkstationShellState extends ConsumerState<DoctorWorkstationShell>
       return DoctorAuthScreen(onOpenEndpointDialog: _openApiSettingsDialog);
     }
 
+    if (state.pendingTabIndex != null && state.pendingTabIndex != _selectedIndex) {
+      final target = state.pendingTabIndex!.clamp(0, 3);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        setState(() => _selectedIndex = target);
+        ref.read(doctorAppProvider.notifier).clearPendingTab();
+      });
+    }
+
     const views = <Widget>[
-      DoctorPeerCasesView(),
+      PatientConsultationView(),
+      PatientHistoryView(),
       DoctorDrugSafetyView(),
-      DoctorSamplesView(),
       DoctorSafetyMslView(),
     ];
 
@@ -173,20 +182,20 @@ class _DoctorWorkstationShellState extends ConsumerState<DoctorWorkstationShell>
                     onDestinationSelected: (idx) => setState(() => _selectedIndex = idx),
                     destinations: const [
                       NavigationRailDestination(
-                        icon: Icon(Icons.psychology_outlined),
-                        label: Text('Peer Cases'),
+                        icon: Icon(Icons.medical_information_outlined),
+                        label: Text('Treat Patient (Rx)'),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.history_outlined),
+                        label: Text('Patient History'),
                       ),
                       NavigationRailDestination(
                         icon: Icon(Icons.medication_outlined),
-                        label: Text('Drug Safety'),
-                      ),
-                      NavigationRailDestination(
-                        icon: Icon(Icons.inventory_2_outlined),
-                        label: Text('Samples (UCPMP)'),
+                        label: Text('Drug & Dose Check'),
                       ),
                       NavigationRailDestination(
                         icon: Icon(Icons.health_and_safety_outlined),
-                        label: Text('ADR & MSL Desk'),
+                        label: Text('Side Effects & Q&A'),
                       ),
                     ],
                   ),
