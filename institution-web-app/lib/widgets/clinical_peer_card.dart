@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../auth/institution_auth_provider.dart';
+import '../theme/pharmalead_theme.dart';
+import '../theme/pharmalead_widgets.dart';
 
 class ClinicalPeerCard extends ConsumerStatefulWidget {
   final String initialHospital;
@@ -74,25 +76,17 @@ class _ClinicalPeerCardState extends ConsumerState<ClinicalPeerCard> {
     final result = ref.watch(institutionAppProvider).peerRecommendationResult;
     final recs = (result?['recommendations'] as List?) ?? [];
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0D131E),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFF38BDF8)),
-      ),
+    return GlassCard(
+      borderColor: PharmaLeadColors.infoSky.withValues(alpha: 0.6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'SENIOR KOL → JUNIOR PECULIAR-CASE TREATMENT RECOMMENDATIONS (TF-IDF + NETWORKX + AGE SAFETY)',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w800,
-              color: Color(0xFF38BDF8),
-            ),
+          const SectionHeader(
+            icon: Icons.psychology_outlined,
+            title: 'SENIOR KOL → JUNIOR PECULIAR-CASE TREATMENT RECOMMENDATIONS (TF-IDF + NETWORKX + AGE SAFETY)',
+            accentColor: PharmaLeadColors.infoSky,
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           Wrap(
             spacing: 10,
             runSpacing: 10,
@@ -104,7 +98,6 @@ class _ClinicalPeerCardState extends ConsumerState<ClinicalPeerCard> {
                   decoration: const InputDecoration(
                     labelText: 'Junior Hospital',
                     isDense: true,
-                    border: OutlineInputBorder(),
                   ),
                 ),
               ),
@@ -115,7 +108,6 @@ class _ClinicalPeerCardState extends ConsumerState<ClinicalPeerCard> {
                   decoration: const InputDecoration(
                     labelText: 'Specialty',
                     isDense: true,
-                    border: OutlineInputBorder(),
                   ),
                 ),
               ),
@@ -127,7 +119,6 @@ class _ClinicalPeerCardState extends ConsumerState<ClinicalPeerCard> {
                   decoration: const InputDecoration(
                     labelText: 'Patient Age Group',
                     isDense: true,
-                    border: OutlineInputBorder(),
                   ),
                   items: _ageOptions.entries
                       .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
@@ -145,7 +136,6 @@ class _ClinicalPeerCardState extends ConsumerState<ClinicalPeerCard> {
             maxLines: 2,
             decoration: const InputDecoration(
               labelText: 'Peculiar Case Summary / Comorbidities',
-              border: OutlineInputBorder(),
               isDense: true,
             ),
           ),
@@ -157,26 +147,25 @@ class _ClinicalPeerCardState extends ConsumerState<ClinicalPeerCard> {
           ),
           if (_statusMsg != null) ...[
             const SizedBox(height: 8),
-            Text(_statusMsg!, style: const TextStyle(color: Color(0xFFFB7185), fontSize: 12)),
+            Text(_statusMsg!, style: const TextStyle(color: PharmaLeadColors.hotCritical, fontSize: 12)),
           ],
           if (result != null) ...[
             const SizedBox(height: 12),
             Text(
               'Matched ${recs.length} Safety-Verified Protocol(s) · Filtered Unsafe: ${result['filtered_unsafe_count'] ?? 0}',
-              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF94A3B8)),
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: PharmaLeadColors.textSecondary,
+              ),
             ),
             const SizedBox(height: 8),
             ...recs.map((raw) {
               final r = Map<String, dynamic>.from(raw as Map);
-              return Container(
-                width: double.infinity,
+              return GlassCard(
                 margin: const EdgeInsets.only(bottom: 8),
                 padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF141C2B),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFF14B8A6).withValues(alpha: 0.7)),
-                ),
+                borderColor: PharmaLeadColors.clinicalTeal.withValues(alpha: 0.65),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -188,32 +177,22 @@ class _ClinicalPeerCardState extends ConsumerState<ClinicalPeerCard> {
                             style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
                           ),
                         ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF14B8A6).withValues(alpha: 0.16),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            '${r['case_similarity_pct']}% Match · SAFE',
-                            style: const TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w800,
-                              color: Color(0xFF2DD4BF),
-                            ),
-                          ),
+                        const SizedBox(width: 8),
+                        StatusBadge(
+                          label: '${r['case_similarity_pct']}% Match · SAFE',
+                          color: PharmaLeadColors.compliantGreen,
                         ),
                       ],
                     ),
                     const SizedBox(height: 4),
                     Text(
                       '${r['senior_kol_name']} · ${r['hospital_link']}',
-                      style: const TextStyle(fontSize: 11, color: Color(0xFF38BDF8)),
+                      style: const TextStyle(fontSize: 11, color: PharmaLeadColors.infoSky),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       r['clinical_rationale']?.toString() ?? '',
-                      style: const TextStyle(fontSize: 11, color: Color(0xFFCBD5E1)),
+                      style: const TextStyle(fontSize: 11, color: PharmaLeadColors.textPrimary),
                     ),
                   ],
                 ),

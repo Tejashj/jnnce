@@ -8,6 +8,8 @@ import 'features/peer_cases/doctor_peer_cases_view.dart';
 import 'features/pharmacovigilance/doctor_safety_msl_view.dart';
 import 'features/samples/doctor_samples_view.dart';
 import 'services/firebase_client.dart';
+import 'theme/pharmalead_theme.dart';
+import 'theme/pharmalead_widgets.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -23,17 +25,7 @@ class PharmaLeadDoctorDesktopApp extends StatelessWidget {
     return MaterialApp(
       title: 'PharmaLead Clinical Workstation',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: const Color(0xFF06090F),
-        colorScheme: const ColorScheme.dark(
-          primary: Color(0xFF14B8A6),
-          secondary: Color(0xFFF59E0B),
-          surface: Color(0xFF0D131E),
-          error: Color(0xFFFB7185),
-        ),
-        useMaterial3: true,
-      ),
+      theme: PharmaLeadTheme.darkTheme,
       home: const DoctorWorkstationShell(),
     );
   }
@@ -116,13 +108,13 @@ class _DoctorWorkstationShellState extends ConsumerState<DoctorWorkstationShell>
           children: [
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-              decoration: const BoxDecoration(
-                color: Color(0xFF0A101A),
-                border: Border(bottom: BorderSide(color: Color(0xFF1E293B))),
+              decoration: BoxDecoration(
+                color: PharmaLeadColors.surface,
+                border: Border(bottom: BorderSide(color: PharmaLeadColors.hairlineBorder)),
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.local_hospital, color: Color(0xFF14B8A6), size: 22),
+                  const Icon(Icons.local_hospital, color: PharmaLeadColors.clinicalTeal, size: 22),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
@@ -134,34 +126,34 @@ class _DoctorWorkstationShellState extends ConsumerState<DoctorWorkstationShell>
                         ),
                         Text(
                           docSub,
-                          style: const TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: PharmaLeadColors.textSecondary,
+                          ),
                         ),
                       ],
                     ),
                   ),
                   if (state.activeOrgName.isNotEmpty)
                     Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: Chip(
-                        avatar: const Icon(Icons.apartment, size: 15, color: Color(0xFF14B8A6)),
-                        label: Text(
-                          state.orgCode != null && state.orgCode!.isNotEmpty
-                              ? '${state.activeOrgName} (${state.orgCode})'
-                              : state.activeOrgName,
-                          style: const TextStyle(fontSize: 11),
-                        ),
-                        visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.only(right: 10),
+                      child: StatusBadge(
+                        icon: Icons.apartment,
+                        label: state.orgCode != null && state.orgCode!.isNotEmpty
+                            ? '${state.activeOrgName} (${state.orgCode})'
+                            : state.activeOrgName,
+                        color: PharmaLeadColors.clinicalTealBright,
                       ),
                     ),
                   IconButton(
                     tooltip: 'Sync Clinical Workspace',
                     onPressed: () => ref.read(doctorAppProvider.notifier).refreshData(),
-                    icon: const Icon(Icons.sync, size: 20),
+                    icon: const Icon(Icons.sync, size: 20, color: PharmaLeadColors.textSecondary),
                   ),
                   IconButton(
                     tooltip: 'Backend Endpoint (${state.apiBaseUrl})',
                     onPressed: _openApiSettingsDialog,
-                    icon: const Icon(Icons.tune, size: 20),
+                    icon: const Icon(Icons.tune, size: 20, color: PharmaLeadColors.textSecondary),
                   ),
                   const SizedBox(width: 4),
                   OutlinedButton.icon(
@@ -176,15 +168,9 @@ class _DoctorWorkstationShellState extends ConsumerState<DoctorWorkstationShell>
               child: Row(
                 children: [
                   NavigationRail(
-                    backgroundColor: const Color(0xFF0A101A),
                     extended: MediaQuery.of(context).size.width >= 1120,
                     selectedIndex: _selectedIndex,
                     onDestinationSelected: (idx) => setState(() => _selectedIndex = idx),
-                    selectedIconTheme: const IconThemeData(color: Color(0xFF14B8A6)),
-                    selectedLabelTextStyle: const TextStyle(
-                      color: Color(0xFF14B8A6),
-                      fontWeight: FontWeight.w700,
-                    ),
                     destinations: const [
                       NavigationRailDestination(
                         icon: Icon(Icons.psychology_outlined),
@@ -204,7 +190,7 @@ class _DoctorWorkstationShellState extends ConsumerState<DoctorWorkstationShell>
                       ),
                     ],
                   ),
-                  const VerticalDivider(width: 1, color: Color(0xFF1E293B)),
+                  const VerticalDivider(width: 1),
                   Expanded(child: views[_selectedIndex]),
                 ],
               ),

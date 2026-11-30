@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/institution_auth_provider.dart';
+import '../../theme/pharmalead_theme.dart';
+import '../../theme/pharmalead_widgets.dart';
 import '../../widgets/clinical_peer_card.dart';
 
 class KolStockoutView extends ConsumerStatefulWidget {
@@ -61,25 +63,17 @@ class _KolStockoutViewState extends ConsumerState<KolStockoutView> {
       padding: const EdgeInsets.all(16),
       children: [
         // 2 km Pharmacy Stockout Radar Simulator
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: const Color(0xFF0D131E),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFFFB7185)),
-          ),
+        GlassCard(
+          borderColor: PharmaLeadColors.hotCritical.withValues(alpha: 0.6),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                '2 KM MICRO-CLUSTER PHARMACY STOCKOUT RADAR',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFFFB7185),
-                ),
+              const SectionHeader(
+                icon: Icons.radar,
+                title: '2 KM MICRO-CLUSTER PHARMACY STOCKOUT RADAR',
+                accentColor: PharmaLeadColors.hotCritical,
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               Wrap(
                 spacing: 10,
                 runSpacing: 10,
@@ -92,7 +86,6 @@ class _KolStockoutViewState extends ConsumerState<KolStockoutView> {
                         labelText: 'Pharmacy Name',
                         hintText: 'e.g. City Central Pharmacy',
                         isDense: true,
-                        border: OutlineInputBorder(),
                       ),
                     ),
                   ),
@@ -104,7 +97,6 @@ class _KolStockoutViewState extends ConsumerState<KolStockoutView> {
                         labelText: 'SKU Code',
                         hintText: 'e.g. RX-AML-10',
                         isDense: true,
-                        border: OutlineInputBorder(),
                       ),
                     ),
                   ),
@@ -116,14 +108,13 @@ class _KolStockoutViewState extends ConsumerState<KolStockoutView> {
                         labelText: 'City Zone',
                         hintText: 'e.g. Bengaluru_Central',
                         isDense: true,
-                        border: OutlineInputBorder(),
                       ),
                     ),
                   ),
                   FilledButton.icon(
                     style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFFFB7185),
-                      foregroundColor: Colors.black,
+                      backgroundColor: PharmaLeadColors.hotCritical,
+                      foregroundColor: Colors.white,
                     ),
                     onPressed: _triggerStockout,
                     icon: const Icon(Icons.radar),
@@ -133,7 +124,10 @@ class _KolStockoutViewState extends ConsumerState<KolStockoutView> {
               ),
               if (_radarMessage != null) ...[
                 const SizedBox(height: 10),
-                Text(_radarMessage!, style: const TextStyle(color: Color(0xFF5EEAD4))),
+                Text(
+                  _radarMessage!,
+                  style: const TextStyle(color: PharmaLeadColors.clinicalTealBright),
+                ),
               ],
             ],
           ),
@@ -142,29 +136,20 @@ class _KolStockoutViewState extends ConsumerState<KolStockoutView> {
         const SizedBox(height: 16),
 
         // KOL Influence Graph Cards
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: const Color(0xFF0D131E),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFF1F2A3C)),
-          ),
+        GlassCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'HOSPITAL KOL DOMINO INFLUENCE GRAPH (${nodes.length} nodes · ${edges.length} edges)',
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFF14B8A6),
-                ),
+              SectionHeader(
+                icon: Icons.hub_outlined,
+                title: 'HOSPITAL KOL DOMINO INFLUENCE GRAPH (${nodes.length} nodes · ${edges.length} edges)',
+                accentColor: PharmaLeadColors.clinicalTealBright,
               ),
               const SizedBox(height: 12),
               if (nodes.isEmpty)
                 const Text(
                   'No KOL network nodes yet. Ingest Rx hospital leads to build the influence graph.',
-                  style: TextStyle(color: Color(0xFF94A3B8)),
+                  style: TextStyle(color: PharmaLeadColors.textSecondary),
                 )
               else
                 Wrap(
@@ -174,17 +159,17 @@ class _KolStockoutViewState extends ConsumerState<KolStockoutView> {
                     final n = Map<String, dynamic>.from(raw as Map);
                     final isHead = n['is_dept_head'] == true;
                     return Container(
-                      width: 220,
+                      width: 225,
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
                         color: isHead
-                            ? const Color(0xFF14B8A6).withValues(alpha: 0.12)
-                            : const Color(0xFF141C2B),
+                            ? PharmaLeadColors.clinicalTeal.withValues(alpha: 0.12)
+                            : PharmaLeadColors.inputFill,
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
                           color: isHead
-                              ? const Color(0xFF14B8A6)
-                              : const Color(0xFF1F2A3C),
+                              ? PharmaLeadColors.clinicalTeal
+                              : PharmaLeadColors.hairlineBorder,
                         ),
                       ),
                       child: Column(
@@ -193,32 +178,33 @@ class _KolStockoutViewState extends ConsumerState<KolStockoutView> {
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text(
-                                isHead ? 'KOL Dept Head' : 'Specialist',
-                                style: const TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w800,
-                                  color: Color(0xFFF59E0B),
-                                ),
+                              StatusBadge(
+                                label: isHead ? 'KOL Dept Head' : 'Specialist',
+                                color: isHead
+                                    ? PharmaLeadColors.warmWarning
+                                    : PharmaLeadColors.infoSky,
                               ),
                               Text(
                                 '${((n['kol_influence_score'] as num?) ?? 0).toStringAsFixed(0)}x',
-                                style: const TextStyle(
-                                  fontSize: 11,
+                                style: PharmaLeadTheme.numericStyle(
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w800,
-                                  color: Color(0xFF14B8A6),
+                                  color: PharmaLeadColors.clinicalTealBright,
                                 ),
                               ),
                             ],
                           ),
-                          const SizedBox(height: 6),
+                          const SizedBox(height: 8),
                           Text(
                             n['label']?.toString() ?? '',
                             style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
                           ),
                           Text(
                             '${n['hospital']} · ${n['specialty']}',
-                            style: const TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: PharmaLeadColors.textSecondary,
+                            ),
                           ),
                         ],
                       ),

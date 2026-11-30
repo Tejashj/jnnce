@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/doctor_auth_provider.dart';
+import '../../theme/pharmalead_theme.dart';
+import '../../theme/pharmalead_widgets.dart';
 
 class DoctorSafetyMslView extends ConsumerStatefulWidget {
   const DoctorSafetyMslView({super.key});
@@ -156,14 +158,11 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
       child: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          const Text(
-            'Pharmacovigilance ADR & Medical Science Liaison Desk',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            'Report suspected Adverse Drug Reactions with Severe escalation, or route scientific / dosing inquiries to Medical Science Liaisons.',
-            style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
+          const SectionHeader(
+            icon: Icons.health_and_safety_outlined,
+            title: 'Pharmacovigilance ADR & MSL Desk',
+            subtitle: 'Report adverse drug reactions or route scientific queries to MSLs',
+            accentColor: PharmaLeadColors.signalOrange,
           ),
           const SizedBox(height: 16),
           LayoutBuilder(
@@ -195,39 +194,27 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
           ),
           const SizedBox(height: 8),
           if (adrs.isEmpty && inquiries.isEmpty)
-            Container(
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: const Color(0xFF0D131E),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFF1F2A3C)),
-              ),
-              child: const Text(
+            const GlassCard(
+              child: Text(
                 'No adverse events or MSL inquiries logged in this clinical workspace yet.',
-                style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
+                style: TextStyle(fontSize: 12, color: PharmaLeadColors.textSecondary),
               ),
             )
           else ...[
             ...adrs.map(
-              (a) => Container(
+              (a) => GlassCard(
                 margin: const EdgeInsets.only(bottom: 8),
                 padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0D131E),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: a['severity'] == 'Severe'
-                        ? const Color(0xFFFB7185)
-                        : const Color(0xFF1F2A3C),
-                  ),
-                ),
+                borderColor: a['severity'] == 'Severe'
+                    ? PharmaLeadColors.hotCritical.withValues(alpha: 0.6)
+                    : PharmaLeadColors.hairlineBorder,
                 child: Row(
                   children: [
                     Icon(
                       Icons.warning_amber_rounded,
                       color: a['severity'] == 'Severe'
-                          ? const Color(0xFFFB7185)
-                          : const Color(0xFFFBBF24),
+                          ? PharmaLeadColors.hotCritical
+                          : PharmaLeadColors.warmWarning,
                       size: 18,
                     ),
                     const SizedBox(width: 10),
@@ -237,26 +224,24 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
                         style: const TextStyle(fontSize: 12),
                       ),
                     ),
-                    Text(
-                      a['status']?.toString() ?? 'Open',
-                      style: const TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
+                    StatusBadge(
+                      label: a['status']?.toString() ?? 'Open',
+                      color: a['severity'] == 'Severe'
+                          ? PharmaLeadColors.hotCritical
+                          : PharmaLeadColors.warmWarning,
                     ),
                   ],
                 ),
               ),
             ),
             ...inquiries.map(
-              (m) => Container(
+              (m) => GlassCard(
                 margin: const EdgeInsets.only(bottom: 8),
                 padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0D131E),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFF38BDF8).withValues(alpha: 0.4)),
-                ),
+                borderColor: PharmaLeadColors.infoSky.withValues(alpha: 0.4),
                 child: Row(
                   children: [
-                    const Icon(Icons.biotech_outlined, color: Color(0xFF38BDF8), size: 18),
+                    const Icon(Icons.biotech_outlined, color: PharmaLeadColors.infoSky, size: 18),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(
@@ -273,14 +258,17 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
                               m['attachment_filename'].toString().isNotEmpty)
                             Text(
                               'Attachment: ${m['attachment_filename']}',
-                              style: const TextStyle(fontSize: 10, color: Color(0xFF94A3B8)),
+                              style: const TextStyle(
+                                fontSize: 10,
+                                color: PharmaLeadColors.textSecondary,
+                              ),
                             ),
                         ],
                       ),
                     ),
-                    Text(
-                      m['status']?.toString() ?? 'Routed_To_MSL',
-                      style: const TextStyle(fontSize: 11, color: Color(0xFF38BDF8)),
+                    StatusBadge(
+                      label: m['status']?.toString() ?? 'Routed_To_MSL',
+                      color: PharmaLeadColors.infoSky,
                     ),
                   ],
                 ),
@@ -294,19 +282,15 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
 
   Widget _buildAdrCard(DoctorAppState state, String? selectedProdId) {
     final products = state.products;
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0D131E),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFFB7185).withValues(alpha: 0.45)),
-      ),
+    return GlassCard(
+      borderColor: PharmaLeadColors.hotCritical.withValues(alpha: 0.45),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'PHARMACOVIGILANCE ADR REPORT',
-            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFFFB7185)),
+          const SectionHeader(
+            icon: Icons.report_problem_outlined,
+            title: 'PHARMACOVIGILANCE ADR REPORT',
+            accentColor: PharmaLeadColors.hotCritical,
           ),
           const SizedBox(height: 12),
           if (products.isNotEmpty) ...[
@@ -315,7 +299,6 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
               initialValue: selectedProdId,
               decoration: const InputDecoration(
                 labelText: 'Suspect Product',
-                border: OutlineInputBorder(),
                 isDense: true,
               ),
               items: products
@@ -333,7 +316,6 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
                   initialValue: _adrSeverity,
                   decoration: const InputDecoration(
                     labelText: 'Severity',
-                    border: OutlineInputBorder(),
                     isDense: true,
                   ),
                   items: const [
@@ -353,7 +335,6 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
                   initialValue: _adrAgeGroup,
                   decoration: const InputDecoration(
                     labelText: 'Cohort',
-                    border: OutlineInputBorder(),
                     isDense: true,
                   ),
                   items: const [
@@ -375,7 +356,6 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
             maxLines: 2,
             decoration: const InputDecoration(
               labelText: 'Observed Adverse Reaction Symptoms',
-              border: OutlineInputBorder(),
               isDense: true,
             ),
           ),
@@ -384,20 +364,22 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
             controller: _adrNotesCtrl,
             decoration: const InputDecoration(
               labelText: 'Concomitant Medications / Notes',
-              border: OutlineInputBorder(),
               isDense: true,
             ),
           ),
           const SizedBox(height: 12),
           FilledButton.icon(
-            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFBE123C)),
+            style: FilledButton.styleFrom(backgroundColor: PharmaLeadColors.hotCritical),
             onPressed: _submittingAdr ? null : () => _submitAdr(state),
             icon: const Icon(Icons.report_problem_outlined, size: 18),
             label: Text(_submittingAdr ? 'Reporting ADR...' : 'Submit Pharmacovigilance ADR'),
           ),
           if (_adrFeedback != null) ...[
             const SizedBox(height: 8),
-            Text(_adrFeedback!, style: const TextStyle(fontSize: 12, color: Color(0xFFFDA4AF))),
+            Text(
+              _adrFeedback!,
+              style: const TextStyle(fontSize: 12, color: PharmaLeadColors.hotCritical),
+            ),
           ],
         ],
       ),
@@ -406,19 +388,15 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
 
   Widget _buildMslCard(DoctorAppState state, String? selectedSku) {
     final products = state.products;
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0D131E),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFF38BDF8).withValues(alpha: 0.45)),
-      ),
+    return GlassCard(
+      borderColor: PharmaLeadColors.infoSky.withValues(alpha: 0.45),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'MEDICAL SCIENCE LIAISON (MSL) INQUIRY',
-            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF38BDF8)),
+          const SectionHeader(
+            icon: Icons.science_outlined,
+            title: 'MEDICAL SCIENCE LIAISON (MSL) INQUIRY',
+            accentColor: PharmaLeadColors.infoSky,
           ),
           const SizedBox(height: 12),
           if (products.isNotEmpty) ...[
@@ -427,7 +405,6 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
               initialValue: selectedSku,
               decoration: const InputDecoration(
                 labelText: 'Molecule / SKU Context',
-                border: OutlineInputBorder(),
                 isDense: true,
               ),
               items: products
@@ -444,7 +421,6 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
             maxLines: 2,
             decoration: const InputDecoration(
               labelText: 'Scientific / Clinical Question for MSL',
-              border: OutlineInputBorder(),
               isDense: true,
             ),
           ),
@@ -454,7 +430,6 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
             maxLines: 3,
             decoration: const InputDecoration(
               labelText: 'Anonymized Case Summary (optional)',
-              border: OutlineInputBorder(),
               isDense: true,
             ),
           ),
@@ -472,7 +447,10 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
                   child: Text(
                     _attachedFilename!,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 11, color: Color(0xFF5EEAD4)),
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: PharmaLeadColors.clinicalTealBright,
+                    ),
                   ),
                 ),
             ],
@@ -485,7 +463,10 @@ class _DoctorSafetyMslViewState extends ConsumerState<DoctorSafetyMslView> {
           ),
           if (_mslFeedback != null) ...[
             const SizedBox(height: 8),
-            Text(_mslFeedback!, style: const TextStyle(fontSize: 12, color: Color(0xFF7DD3FC))),
+            Text(
+              _mslFeedback!,
+              style: const TextStyle(fontSize: 12, color: PharmaLeadColors.infoSky),
+            ),
           ],
         ],
       ),

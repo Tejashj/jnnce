@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../theme/pharmalead_theme.dart';
+import '../theme/pharmalead_widgets.dart';
 import 'institution_auth_provider.dart';
 
 class InstitutionAuthScreen extends ConsumerStatefulWidget {
@@ -83,26 +85,35 @@ class _InstitutionAuthScreenState extends ConsumerState<InstitutionAuthScreen> {
     final isOnboarding = pendingEmail != null && pendingEmail.isNotEmpty;
 
     return Scaffold(
-      backgroundColor: const Color(0xFF06090F),
+      backgroundColor: PharmaLeadColors.scaffold,
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 460),
-            child: Container(
+            child: GlassCard(
               padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: const Color(0xFF0D131E),
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: const Color(0xFF1F2A3C)),
-              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.health_and_safety, color: Color(0xFF14B8A6), size: 32),
-                      const SizedBox(width: 10),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: PharmaLeadColors.clinicalTeal.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: PharmaLeadColors.clinicalTeal.withValues(alpha: 0.4),
+                          ),
+                        ),
+                        child: const Icon(
+                          Icons.health_and_safety,
+                          color: PharmaLeadColors.clinicalTealBright,
+                          size: 26,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
                       const Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -113,7 +124,7 @@ class _InstitutionAuthScreenState extends ConsumerState<InstitutionAuthScreen> {
                             ),
                             Text(
                               'Web Enterprise Portal · Google Sign-In',
-                              style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
+                              style: TextStyle(fontSize: 12, color: PharmaLeadColors.textSecondary),
                             ),
                           ],
                         ),
@@ -121,20 +132,25 @@ class _InstitutionAuthScreenState extends ConsumerState<InstitutionAuthScreen> {
                       IconButton(
                         tooltip: 'Backend Endpoint (${state.apiBaseUrl})',
                         onPressed: widget.onOpenEndpointDialog,
-                        icon: const Icon(Icons.tune, color: Color(0xFF94A3B8)),
+                        icon: const Icon(Icons.tune, color: PharmaLeadColors.textSecondary),
                       ),
                     ],
                   ),
                   const SizedBox(height: 22),
                   if (!isOnboarding) ...[
-                    const Text(
-                      'Sign in with Google',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                    const SectionHeader(
+                      icon: Icons.verified_user_outlined,
+                      title: 'Sign in with Google',
+                      accentColor: PharmaLeadColors.clinicalTealBright,
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 8),
                     const Text(
                       'Authenticate with Google to access your Institution Command Center or provision a new pharma organization.',
-                      style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8), height: 1.45),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: PharmaLeadColors.textSecondary,
+                        height: 1.45,
+                      ),
                     ),
                     const SizedBox(height: 20),
                     SizedBox(
@@ -142,7 +158,7 @@ class _InstitutionAuthScreenState extends ConsumerState<InstitutionAuthScreen> {
                       height: 46,
                       child: FilledButton.icon(
                         style: FilledButton.styleFrom(
-                          backgroundColor: const Color(0xFF14B8A6),
+                          backgroundColor: PharmaLeadColors.clinicalTeal,
                           foregroundColor: const Color(0xFF041014),
                           textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
                         ),
@@ -156,28 +172,36 @@ class _InstitutionAuthScreenState extends ConsumerState<InstitutionAuthScreen> {
                       ),
                     ),
                   ] else ...[
-                    const Text(
-                      'Complete Institution Profile',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                    const SectionHeader(
+                      icon: Icons.apartment_outlined,
+                      title: 'Complete Institution Profile',
+                      accentColor: PharmaLeadColors.clinicalTealBright,
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 12),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF141C2B),
+                        color: PharmaLeadColors.inputFill,
                         borderRadius: BorderRadius.circular(10),
                         border: Border.all(
-                          color: const Color(0xFF14B8A6).withValues(alpha: 0.45),
+                          color: PharmaLeadColors.clinicalTeal.withValues(alpha: 0.45),
                         ),
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.verified_user, color: Color(0xFF14B8A6), size: 18),
+                          const Icon(
+                            Icons.verified_user,
+                            color: PharmaLeadColors.clinicalTealBright,
+                            size: 18,
+                          ),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
                               pendingEmail,
-                              style: const TextStyle(fontSize: 12, color: Color(0xFF5EEAD4)),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: PharmaLeadColors.clinicalTealBright,
+                              ),
                             ),
                           ),
                           TextButton(
@@ -193,7 +217,6 @@ class _InstitutionAuthScreenState extends ConsumerState<InstitutionAuthScreen> {
                       decoration: const InputDecoration(
                         labelText: 'Organization Name',
                         hintText: 'e.g. MedCore Lifesciences Pvt Ltd',
-                        border: OutlineInputBorder(),
                         isDense: true,
                       ),
                     ),
@@ -203,7 +226,6 @@ class _InstitutionAuthScreenState extends ConsumerState<InstitutionAuthScreen> {
                       decoration: const InputDecoration(
                         labelText: 'Drug License Number',
                         hintText: 'e.g. DL-KA-2026-0001',
-                        border: OutlineInputBorder(),
                         isDense: true,
                       ),
                     ),
@@ -228,13 +250,16 @@ class _InstitutionAuthScreenState extends ConsumerState<InstitutionAuthScreen> {
                       width: double.infinity,
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF2B121B),
+                        color: PharmaLeadColors.hotCritical.withValues(alpha: 0.14),
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: const Color(0xFFFB7185)),
+                        border: Border.all(color: PharmaLeadColors.hotCritical),
                       ),
                       child: Text(
                         _errorMsg!,
-                        style: const TextStyle(color: Color(0xFFFECDD3), fontSize: 12),
+                        style: const TextStyle(
+                          color: PharmaLeadColors.hotCritical,
+                          fontSize: 12,
+                        ),
                       ),
                     ),
                   ],

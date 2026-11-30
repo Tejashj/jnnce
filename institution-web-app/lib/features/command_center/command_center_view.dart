@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/institution_auth_provider.dart';
+import '../../theme/pharmalead_theme.dart';
+import '../../theme/pharmalead_widgets.dart';
 
 class CommandCenterView extends ConsumerStatefulWidget {
   const CommandCenterView({super.key});
@@ -86,19 +88,15 @@ class _CommandCenterViewState extends ConsumerState<CommandCenterView> {
 
           if (_biAnswer != null) ...[
             const SizedBox(height: 12),
-            Container(
+            GlassCard(
               padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: const Color(0xFF14B8A6).withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFF14B8A6)),
-              ),
+              borderColor: PharmaLeadColors.clinicalTeal.withValues(alpha: 0.6),
               child: Row(
                 children: [
                   Expanded(
                     child: Text(
                       'BI Answer: $_biAnswer',
-                      style: const TextStyle(color: Color(0xFF5EEAD4)),
+                      style: const TextStyle(color: PharmaLeadColors.clinicalTealBright),
                     ),
                   ),
                   IconButton(
@@ -112,14 +110,10 @@ class _CommandCenterViewState extends ConsumerState<CommandCenterView> {
 
           if (_bannerMsg != null) ...[
             const SizedBox(height: 10),
-            Container(
+            GlassCard(
               padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: const Color(0xFF141C2B),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFF59E0B)),
-              ),
-              child: Text(_bannerMsg!, style: const TextStyle(color: Color(0xFFFDE68A))),
+              borderColor: PharmaLeadColors.warmWarning.withValues(alpha: 0.6),
+              child: Text(_bannerMsg!, style: const TextStyle(color: PharmaLeadColors.warmWarning)),
             ),
           ],
 
@@ -134,31 +128,36 @@ class _CommandCenterViewState extends ConsumerState<CommandCenterView> {
                 'Active Leads',
                 '${t['total_leads'] ?? state.leads.length}',
                 '${t['rx_leads'] ?? 0} Rx · ${t['otc_leads'] ?? 0} OTC',
-                const Color(0xFF14B8A6),
+                PharmaLeadColors.clinicalTealBright,
+                Icons.layers_outlined,
               ),
               _kpiCard(
                 'Conversion Rate',
                 '${t['conversion_rate_pct'] ?? 0}%',
                 '${t['hot_leads'] ?? 0} Hot leads',
-                const Color(0xFF34D399),
+                PharmaLeadColors.compliantGreen,
+                Icons.trending_up,
               ),
               _kpiCard(
                 'Avg Assignment Speed',
                 avgSpeed > 0 ? '<${avgSpeed.toStringAsFixed(1)}s' : '0s',
                 'Multi-constraint solver',
-                const Color(0xFF38BDF8),
+                PharmaLeadColors.infoSky,
+                Icons.speed,
               ),
               _kpiCard(
                 'Pipeline Revenue',
                 '₹${((t['pipeline_value_inr'] as num?) ?? 0).toStringAsFixed(0)}',
                 'Active opportunities',
-                const Color(0xFFF59E0B),
+                PharmaLeadColors.warmWarning,
+                Icons.currency_rupee,
               ),
               _kpiCard(
                 'SLA Breach Alerts',
                 '${t['sla_breached_count'] ?? 0}',
                 '${t['severe_adrs'] ?? 0} Severe ADRs',
-                const Color(0xFFFB7185),
+                PharmaLeadColors.hotCritical,
+                Icons.warning_amber_rounded,
               ),
             ],
           ),
@@ -175,7 +174,7 @@ class _CommandCenterViewState extends ConsumerState<CommandCenterView> {
                   items: sourceAttr,
                   labelKey: 'source',
                   valueKey: 'conversion_roi_pct',
-                  barColor: const Color(0xFF14B8A6),
+                  barColor: PharmaLeadColors.clinicalTealBright,
                 ),
                 _buildBarChartCard(
                   title: 'RX VS OTC REVENUE FUNNEL (₹ IN K)',
@@ -184,8 +183,8 @@ class _CommandCenterViewState extends ConsumerState<CommandCenterView> {
                   valueKey: 'rx_value',
                   secondaryKey: 'otc_value',
                   scaleDivisor: 1000.0,
-                  barColor: const Color(0xFF38BDF8),
-                  secondaryColor: const Color(0xFFF59E0B),
+                  barColor: PharmaLeadColors.infoSky,
+                  secondaryColor: PharmaLeadColors.warmWarning,
                 ),
               ];
               if (twoCol) {
@@ -211,27 +210,21 @@ class _CommandCenterViewState extends ConsumerState<CommandCenterView> {
           const SizedBox(height: 16),
 
           // Territory Breakdown
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: const Color(0xFF0D131E),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFF1F2A3C)),
-            ),
+          GlassCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'REGIONAL TERRITORY PERFORMANCE',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: Color(0xFF38BDF8),
-                  ),
+                const SectionHeader(
+                  icon: Icons.public_outlined,
+                  title: 'REGIONAL TERRITORY PERFORMANCE',
+                  accentColor: PharmaLeadColors.infoSky,
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 if (territories.isEmpty)
-                  const Text('No territory telemetry yet.', style: TextStyle(color: Color(0xFF94A3B8)))
+                  const Text(
+                    'No territory telemetry yet.',
+                    style: TextStyle(color: PharmaLeadColors.textSecondary),
+                  )
                 else
                   Wrap(
                     spacing: 10,
@@ -239,11 +232,12 @@ class _CommandCenterViewState extends ConsumerState<CommandCenterView> {
                     children: territories.map((z) {
                       final m = Map<String, dynamic>.from(z as Map);
                       return Container(
-                        width: 180,
-                        padding: const EdgeInsets.all(10),
+                        width: 185,
+                        padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF141C2B),
-                          borderRadius: BorderRadius.circular(10),
+                          color: PharmaLeadColors.inputFill,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: PharmaLeadColors.hairlineBorder),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -255,7 +249,11 @@ class _CommandCenterViewState extends ConsumerState<CommandCenterView> {
                             const SizedBox(height: 4),
                             Text(
                               '${m['leads'] ?? 0} Leads · ${m['hot'] ?? 0} Hot',
-                              style: const TextStyle(fontSize: 11, color: Color(0xFF14B8A6)),
+                              style: PharmaLeadTheme.numericStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: PharmaLeadColors.clinicalTealBright,
+                              ),
                             ),
                           ],
                         ),
@@ -270,27 +268,15 @@ class _CommandCenterViewState extends ConsumerState<CommandCenterView> {
     );
   }
 
-  Widget _kpiCard(String title, String value, String sub, Color accent) {
-    return Container(
-      width: 210,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0D131E),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFF1F2A3C)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title, style: const TextStyle(fontSize: 12, color: Color(0xFF94A3B8))),
-          const SizedBox(height: 6),
-          Text(
-            value,
-            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: accent),
-          ),
-          const SizedBox(height: 4),
-          Text(sub, style: const TextStyle(fontSize: 11, color: Color(0xFF64748B))),
-        ],
+  Widget _kpiCard(String title, String value, String sub, Color accent, IconData icon) {
+    return SizedBox(
+      width: 215,
+      child: AnimatedStatTile(
+        label: title,
+        value: value,
+        subtitle: sub,
+        icon: icon,
+        accentColor: accent,
       ),
     );
   }
@@ -312,19 +298,14 @@ class _CommandCenterViewState extends ConsumerState<CommandCenterView> {
       final v2 = secondaryKey != null ? ((row[secondaryKey] as num?)?.toDouble() ?? 0.0) : 0.0;
       return v1 > 0 || v2 > 0;
     });
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0D131E),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFF1F2A3C)),
-      ),
+    return GlassCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            title,
-            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: barColor),
+          SectionHeader(
+            icon: Icons.bar_chart_rounded,
+            title: title,
+            accentColor: barColor,
           ),
           const SizedBox(height: 14),
           SizedBox(
@@ -333,7 +314,7 @@ class _CommandCenterViewState extends ConsumerState<CommandCenterView> {
                 ? const Center(
                     child: Text(
                       'No telemetry data yet. Ingest real leads to populate charts.',
-                      style: TextStyle(color: Color(0xFF64748B)),
+                      style: TextStyle(color: PharmaLeadColors.coldMuted),
                     ),
                   )
                 : BarChart(

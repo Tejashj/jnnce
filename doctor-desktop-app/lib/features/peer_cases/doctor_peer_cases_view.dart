@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/doctor_auth_provider.dart';
+import '../../theme/pharmalead_theme.dart';
+import '../../theme/pharmalead_widgets.dart';
 
 class DoctorPeerCasesView extends ConsumerStatefulWidget {
   const DoctorPeerCasesView({super.key});
@@ -202,25 +204,18 @@ class _DoctorPeerCasesViewState extends ConsumerState<DoctorPeerCasesView> {
             ],
           ),
           const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: const Color(0xFF0D131E),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFF38BDF8)),
-            ),
+          GlassCard(
+            borderColor: PharmaLeadColors.infoSky.withValues(alpha: 0.45),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'JUNIOR PECULIAR-CASE TREATMENT LOOKUP (TF-IDF + NETWORKX + AGE SAFETY)',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: Color(0xFF38BDF8),
-                  ),
+                const SectionHeader(
+                  icon: Icons.psychology_outlined,
+                  title: 'Junior Peculiar-Case Treatment Lookup',
+                  subtitle: 'TF-IDF + NetworkX + Age-Group Safety Matrix',
+                  accentColor: PharmaLeadColors.infoSky,
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 Wrap(
                   spacing: 10,
                   runSpacing: 10,
@@ -304,17 +299,10 @@ class _DoctorPeerCasesViewState extends ConsumerState<DoctorPeerCasesView> {
                   const SizedBox(height: 8),
                   ...recs.map((raw) {
                     final r = Map<String, dynamic>.from(raw as Map);
-                    return Container(
-                      width: double.infinity,
+                    return GlassCard(
                       margin: const EdgeInsets.only(bottom: 8),
                       padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF141C2B),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: const Color(0xFF14B8A6).withValues(alpha: 0.7),
-                        ),
-                      ),
+                      borderColor: PharmaLeadColors.clinicalTeal.withValues(alpha: 0.6),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -326,32 +314,24 @@ class _DoctorPeerCasesViewState extends ConsumerState<DoctorPeerCasesView> {
                                   style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
                                 ),
                               ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF14B8A6).withValues(alpha: 0.16),
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Text(
-                                  '${r['case_similarity_pct']}% Match · SAFE',
-                                  style: const TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w800,
-                                    color: Color(0xFF2DD4BF),
-                                  ),
-                                ),
+                              StatusBadge(
+                                label: '${r['case_similarity_pct']}% Match · SAFE',
+                                color: PharmaLeadColors.clinicalTealBright,
                               ),
                             ],
                           ),
                           const SizedBox(height: 4),
                           Text(
                             '${r['senior_kol_name']} · ${r['hospital_link']}',
-                            style: const TextStyle(fontSize: 11, color: Color(0xFF38BDF8)),
+                            style: const TextStyle(fontSize: 11, color: PharmaLeadColors.infoSky),
                           ),
                           const SizedBox(height: 4),
                           Text(
                             r['clinical_rationale']?.toString() ?? '',
-                            style: const TextStyle(fontSize: 11, color: Color(0xFFCBD5E1)),
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: PharmaLeadColors.textSecondary,
+                            ),
                           ),
                         ],
                       ),
@@ -362,13 +342,7 @@ class _DoctorPeerCasesViewState extends ConsumerState<DoctorPeerCasesView> {
             ),
           ),
           const SizedBox(height: 18),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: const Color(0xFF0D131E),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFF1F2A3C)),
-            ),
+          GlassCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -483,17 +457,24 @@ class _DoctorPeerCasesViewState extends ConsumerState<DoctorPeerCasesView> {
                     width: double.infinity,
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: _caseError ? const Color(0xFF2B121B) : const Color(0xFF0F2623),
+                      color: (_caseError
+                              ? PharmaLeadColors.hotCritical
+                              : PharmaLeadColors.clinicalTeal)
+                          .withValues(alpha: 0.14),
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(
-                        color: _caseError ? const Color(0xFFFB7185) : const Color(0xFF14B8A6),
+                        color: _caseError
+                            ? PharmaLeadColors.hotCritical
+                            : PharmaLeadColors.clinicalTeal,
                       ),
                     ),
                     child: Text(
                       _caseFeedback!,
                       style: TextStyle(
                         fontSize: 12,
-                        color: _caseError ? const Color(0xFFFECDD3) : const Color(0xFF99F6E4),
+                        color: _caseError
+                            ? PharmaLeadColors.hotCritical
+                            : PharmaLeadColors.clinicalTealBright,
                       ),
                     ),
                   ),
@@ -502,26 +483,18 @@ class _DoctorPeerCasesViewState extends ConsumerState<DoctorPeerCasesView> {
             ),
           ),
           const SizedBox(height: 18),
-          Text(
-            'INSTITUTIONAL RECORDED CASES (${cases.length})',
-            style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w800,
-              color: Color(0xFF94A3B8),
-            ),
+          SectionHeader(
+            icon: Icons.library_books_outlined,
+            title: 'INSTITUTIONAL RECORDED CASES (${cases.length})',
+            accentColor: PharmaLeadColors.textSecondary,
           ),
           const SizedBox(height: 10),
           if (cases.isEmpty)
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: const Color(0xFF0D131E),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: const Color(0xFF1F2A3C)),
-              ),
-              child: const Text(
+            const GlassCard(
+              padding: EdgeInsets.all(20),
+              child: Text(
                 'No clinical peer cases logged in this workspace yet.',
-                style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
+                style: TextStyle(fontSize: 12, color: PharmaLeadColors.textSecondary),
               ),
             )
           else
@@ -530,14 +503,9 @@ class _DoctorPeerCasesViewState extends ConsumerState<DoctorPeerCasesView> {
               final flagsText = flagsRaw is List
                   ? flagsRaw.join(' · ')
                   : (flagsRaw?.toString() ?? '');
-              return Container(
+              return GlassCard(
                 margin: const EdgeInsets.only(bottom: 10),
                 padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0D131E),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFF1F2A3C)),
-                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -549,38 +517,39 @@ class _DoctorPeerCasesViewState extends ConsumerState<DoctorPeerCasesView> {
                             style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
                           ),
                         ),
-                        Chip(
-                          label: Text(
-                            c['prescribed_product_code']?.toString() ?? 'SKU',
-                            style: const TextStyle(fontSize: 11),
-                          ),
-                          visualDensity: VisualDensity.compact,
+                        const SizedBox(width: 8),
+                        StatusBadge(
+                          label: c['prescribed_product_code']?.toString() ?? 'SKU',
+                          color: PharmaLeadColors.clinicalTealBright,
                         ),
                       ],
                     ),
                     const SizedBox(height: 4),
                     Text(
                       '${c['specialty'] ?? ''} · Age Cohort: ${c['patient_age_group'] ?? ''}',
-                      style: const TextStyle(fontSize: 11, color: Color(0xFF38BDF8)),
+                      style: const TextStyle(fontSize: 11, color: PharmaLeadColors.infoSky),
                     ),
                     if (flagsText.isNotEmpty) ...[
                       const SizedBox(height: 4),
                       Text(
                         'Peculiar Flags: $flagsText',
-                        style: const TextStyle(fontSize: 11, color: Color(0xFFFBBF24)),
+                        style: const TextStyle(fontSize: 11, color: PharmaLeadColors.warmWarning),
                       ),
                     ],
                     const SizedBox(height: 6),
                     Text(
                       c['case_summary']?.toString() ?? '',
-                      style: const TextStyle(fontSize: 12, color: Color(0xFFE2E8F0)),
+                      style: const TextStyle(fontSize: 12, color: PharmaLeadColors.textPrimary),
                     ),
                     if (c['outcome_notes'] != null &&
                         c['outcome_notes'].toString().trim().isNotEmpty) ...[
                       const SizedBox(height: 4),
                       Text(
                         'Outcome: ${c['outcome_notes']}',
-                        style: const TextStyle(fontSize: 11, color: Color(0xFF2DD4BF)),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: PharmaLeadColors.clinicalTealBright,
+                        ),
                       ),
                     ],
                   ],

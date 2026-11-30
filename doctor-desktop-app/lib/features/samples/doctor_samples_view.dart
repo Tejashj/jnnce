@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/doctor_auth_provider.dart';
+import '../../theme/pharmalead_theme.dart';
+import '../../theme/pharmalead_widgets.dart';
 
 class DoctorSamplesView extends ConsumerStatefulWidget {
   const DoctorSamplesView({super.key});
@@ -144,17 +146,11 @@ class _DoctorSamplesViewState extends ConsumerState<DoctorSamplesView> {
                 final ratio = cap > 0 ? (used / cap).clamp(0.0, 1.0) : 0.0;
                 return SizedBox(
                   width: 300,
-                  child: Container(
+                  child: GlassCard(
                     padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0D131E),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: sedative
-                            ? const Color(0xFFFB7185)
-                            : const Color(0xFF1F2A3C),
-                      ),
-                    ),
+                    borderColor: sedative
+                        ? PharmaLeadColors.hotCritical.withValues(alpha: 0.65)
+                        : PharmaLeadColors.hairlineBorder,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -166,26 +162,25 @@ class _DoctorSamplesViewState extends ConsumerState<DoctorSamplesView> {
                                 style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
                               ),
                             ),
-                            Text(
-                              '$used / $cap',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w800,
-                                color: remaining == 0
-                                    ? const Color(0xFFFB7185)
-                                    : const Color(0xFF2DD4BF),
-                              ),
+                            StatusBadge(
+                              label: '$used / $cap',
+                              color: remaining == 0
+                                  ? PharmaLeadColors.hotCritical
+                                  : PharmaLeadColors.clinicalTealBright,
                             ),
                           ],
                         ),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 6),
                         Text(
                           sedative
                               ? 'Controlled Schedule H1 / X — Sample Blocked'
                               : '$remaining packs remaining this calendar year',
-                          style: TextStyle(
+                          style: PharmaLeadTheme.numericStyle(
                             fontSize: 11,
-                            color: sedative ? const Color(0xFFFCA5A5) : const Color(0xFF94A3B8),
+                            fontWeight: FontWeight.w500,
+                            color: sedative
+                                ? PharmaLeadColors.hotCritical
+                                : PharmaLeadColors.textSecondary,
                           ),
                         ),
                         const SizedBox(height: 8),
@@ -194,9 +189,9 @@ class _DoctorSamplesViewState extends ConsumerState<DoctorSamplesView> {
                           minHeight: 6,
                           borderRadius: BorderRadius.circular(4),
                           color: sedative || remaining == 0
-                              ? const Color(0xFFFB7185)
-                              : const Color(0xFF14B8A6),
-                          backgroundColor: const Color(0xFF1E293B),
+                              ? PharmaLeadColors.hotCritical
+                              : PharmaLeadColors.clinicalTeal,
+                          backgroundColor: PharmaLeadColors.inputFill,
                         ),
                       ],
                     ),
@@ -205,13 +200,8 @@ class _DoctorSamplesViewState extends ConsumerState<DoctorSamplesView> {
               }).toList(),
             ),
             const SizedBox(height: 18),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: const Color(0xFF0D131E),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: const Color(0xFF14B8A6).withValues(alpha: 0.45)),
-              ),
+            GlassCard(
+              borderColor: PharmaLeadColors.clinicalTeal.withValues(alpha: 0.45),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../theme/pharmalead_theme.dart';
+import '../theme/pharmalead_widgets.dart';
 import 'doctor_auth_provider.dart';
 
 class DoctorAuthScreen extends ConsumerStatefulWidget {
@@ -106,47 +108,25 @@ class _DoctorAuthScreenState extends ConsumerState<DoctorAuthScreen> {
     }
 
     return Scaffold(
-      backgroundColor: const Color(0xFF06090F),
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 480),
-            child: Container(
+            child: GlassCard(
               padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: const Color(0xFF0D131E),
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: const Color(0xFF1F2A3C)),
-              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.local_hospital, color: Color(0xFF14B8A6), size: 32),
-                      const SizedBox(width: 10),
-                      const Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'PharmaLead Clinical Workstation',
-                              style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
-                            ),
-                            Text(
-                              'Windows Desktop · Doctor & KOL Portal · Google Sign-In',
-                              style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'Backend Endpoint (${state.apiBaseUrl})',
-                        onPressed: widget.onOpenEndpointDialog,
-                        icon: const Icon(Icons.tune, color: Color(0xFF94A3B8)),
-                      ),
-                    ],
+                  SectionHeader(
+                    icon: Icons.local_hospital,
+                    title: 'PharmaLead Clinical Workstation',
+                    subtitle: 'Windows Desktop · Doctor & KOL Portal · Google Sign-In',
+                    trailing: IconButton(
+                      tooltip: 'Backend Endpoint (${state.apiBaseUrl})',
+                      onPressed: widget.onOpenEndpointDialog,
+                      icon: const Icon(Icons.tune, color: PharmaLeadColors.textSecondary),
+                    ),
                   ),
                   const SizedBox(height: 22),
                   if (!isOnboarding) ...[
@@ -157,18 +137,17 @@ class _DoctorAuthScreenState extends ConsumerState<DoctorAuthScreen> {
                     const SizedBox(height: 6),
                     const Text(
                       'Authenticate via Google to open your Doctor Clinical Workstation (Peer Cases, Drug Composition Safety, UCPMP Sample Quotas, ADR & MSL Desk).',
-                      style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8), height: 1.45),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: PharmaLeadColors.textSecondary,
+                        height: 1.45,
+                      ),
                     ),
                     const SizedBox(height: 20),
                     SizedBox(
                       width: double.infinity,
                       height: 46,
                       child: FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: const Color(0xFF14B8A6),
-                          foregroundColor: const Color(0xFF041014),
-                          textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-                        ),
                         onPressed: _submitting ? null : _handleGoogleSignIn,
                         icon: const Icon(Icons.g_mobiledata, size: 28),
                         label: Text(
@@ -182,23 +161,20 @@ class _DoctorAuthScreenState extends ConsumerState<DoctorAuthScreen> {
                       style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: 10),
-                    Container(
+                    GlassCard(
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF141C2B),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: const Color(0xFF14B8A6).withValues(alpha: 0.45),
-                        ),
-                      ),
+                      borderColor: PharmaLeadColors.clinicalTeal.withValues(alpha: 0.45),
                       child: Row(
                         children: [
-                          const Icon(Icons.verified_user, color: Color(0xFF14B8A6), size: 18),
+                          const Icon(Icons.verified_user, color: PharmaLeadColors.clinicalTeal, size: 18),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
                               pendingEmail,
-                              style: const TextStyle(fontSize: 12, color: Color(0xFF5EEAD4)),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: PharmaLeadColors.clinicalTealBright,
+                              ),
                             ),
                           ),
                           TextButton(

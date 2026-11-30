@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/rep_auth_provider.dart';
 import '../../models/lead_model.dart';
+import '../../theme/pharmalead_theme.dart';
+import '../../theme/pharmalead_widgets.dart';
 import '../detailing/action_drawer_screen.dart';
 
 class TerritoryScreen extends ConsumerWidget {
@@ -22,17 +24,6 @@ class TerritoryScreen extends ConsumerWidget {
     return '${mins}m left';
   }
 
-  Color _priorityColor(String priority) {
-    switch (priority) {
-      case 'Hot':
-        return const Color(0xFFFB7185);
-      case 'Warm':
-        return const Color(0xFFF59E0B);
-      default:
-        return const Color(0xFF38BDF8);
-    }
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(repAppProvider);
@@ -41,45 +32,73 @@ class TerritoryScreen extends ConsumerWidget {
     final nearbyStockouts = state.nearbyStockouts2km;
 
     return RefreshIndicator(
-      color: const Color(0xFF14B8A6),
+      color: PharmaLeadColors.clinicalTeal,
       onRefresh: notifier.refreshData,
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: const Color(0xFF0D131E),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFF1F2A3C)),
-            ),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              SizedBox(
+                width: 112,
+                child: AnimatedStatTile(
+                  label: 'Queue',
+                  value: '${leads.length}',
+                  icon: Icons.people_outline,
+                  accentColor: PharmaLeadColors.clinicalTeal,
+                ),
+              ),
+              SizedBox(
+                width: 112,
+                child: AnimatedStatTile(
+                  label: '2km Alerts',
+                  value: '${nearbyStockouts.length}',
+                  icon: Icons.radar,
+                  accentColor: nearbyStockouts.isNotEmpty
+                      ? PharmaLeadColors.hotCritical
+                      : PharmaLeadColors.compliantGreen,
+                ),
+              ),
+              SizedBox(
+                width: 112,
+                child: AnimatedStatTile(
+                  label: 'Offline Q',
+                  value: '${state.pendingSyncCount}',
+                  icon: Icons.cloud_sync_outlined,
+                  accentColor: state.pendingSyncCount > 0
+                      ? PharmaLeadColors.signalOrange
+                      : PharmaLeadColors.clinicalTeal,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          GlassCard(
+            padding: const EdgeInsets.all(14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'ACTIVE FIELD PROFILE & GPS CHECK-IN',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.9,
-                          color: Color(0xFF94A3B8),
-                        ),
+                SectionHeader(
+                  icon: Icons.my_location,
+                  title: 'Field Track & GPS Check-In',
+                  subtitle: state.repTerritory.isNotEmpty
+                      ? 'Territory: ${state.repTerritory}'
+                      : 'Select clinical or trade track',
+                  trailing: TextButton.icon(
+                    onPressed: notifier.refreshGpsCoordinates,
+                    icon: const Icon(Icons.refresh, size: 14),
+                    label: Text(
+                      '${state.currentLat.toStringAsFixed(2)}, ${state.currentLng.toStringAsFixed(2)}',
+                      style: PharmaLeadTheme.numericStyle(
+                        fontSize: 11,
+                        color: PharmaLeadColors.clinicalTealBright,
                       ),
                     ),
-                    TextButton.icon(
-                      onPressed: notifier.refreshGpsCoordinates,
-                      icon: const Icon(Icons.my_location, size: 15),
-                      label: Text(
-                        '${state.currentLat.toStringAsFixed(2)}, ${state.currentLng.toStringAsFixed(2)}',
-                        style: const TextStyle(fontSize: 11),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 10),
                 SegmentedButton<RepRoleProfile>(
                   segments: const [
                     ButtonSegment(
@@ -101,24 +120,21 @@ class TerritoryScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 12),
           if (state.pendingSyncCount > 0 || !state.isOnline)
-            Container(
+            GlassCard(
               margin: const EdgeInsets.only(bottom: 12),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: const Color(0xFF141C2B),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFF59E0B)),
-              ),
+              borderColor: PharmaLeadColors.warmWarning.withValues(alpha: 0.6),
               child: Row(
                 children: [
-                  const Icon(Icons.cloud_off, color: Color(0xFFF59E0B), size: 20),
+                  const StatusBadge(label: 'Offline Queued', icon: Icons.cloud_off),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'Offline Queue (${state.pendingSyncCount} pending)',
-                      style: const TextStyle(
+                      '${state.pendingSyncCount} action(s) queued in SQLite',
+                      style: PharmaLeadTheme.numericStyle(
+                        fontSize: 12,
                         fontWeight: FontWeight.w600,
-                        color: Color(0xFFF59E0B),
+                        color: PharmaLeadColors.warmWarning,
                       ),
                     ),
                   ),
@@ -130,20 +146,14 @@ class TerritoryScreen extends ConsumerWidget {
               ),
             ),
           if (nearbyStockouts.isNotEmpty)
-            Container(
+            GlassCard(
               margin: const EdgeInsets.only(bottom: 14),
               padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF2B121B), Color(0xFF141C2B)],
-                ),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: const Color(0xFFFB7185)),
-              ),
+              borderColor: PharmaLeadColors.hotCritical.withValues(alpha: 0.65),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.radar, color: Color(0xFFFB7185), size: 24),
+                  const Icon(Icons.radar, color: PharmaLeadColors.hotCritical, size: 22),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -154,14 +164,14 @@ class TerritoryScreen extends ConsumerWidget {
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w800,
-                            color: Color(0xFFFB7185),
+                            color: PharmaLeadColors.hotCritical,
                             letterSpacing: 0.8,
                           ),
                         ),
                         const SizedBox(height: 4),
                         Text(
                           '${nearbyStockouts.first.pharmacyName} (${nearbyStockouts.first.skuCode}) — ${nearbyStockouts.first.shortageLevel} Shortage within 2 km.',
-                          style: const TextStyle(fontSize: 13, color: Colors.white),
+                          style: const TextStyle(fontSize: 13),
                         ),
                       ],
                     ),
@@ -169,23 +179,20 @@ class TerritoryScreen extends ConsumerWidget {
                 ],
               ),
             ),
-          Text(
-            '${state.activeRole.trackType} PRIORITY QUEUE (${leads.length})',
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.9,
-              color: Color(0xFF14B8A6),
-            ),
+          SectionHeader(
+            icon: Icons.alt_route,
+            title: '${state.activeRole.trackType} Priority Queue',
+            subtitle: '${leads.length} active account(s) sorted by ML score',
+            accentColor: PharmaLeadColors.clinicalTealBright,
           ),
           const SizedBox(height: 10),
           if (leads.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 40),
-              child: Center(
+            GlassCard(
+              padding: const EdgeInsets.symmetric(vertical: 34, horizontal: 16),
+              child: const Center(
                 child: Text(
                   'No leads assigned for this track yet. Pull down to sync.',
-                  style: TextStyle(color: Color(0xFF94A3B8)),
+                  style: TextStyle(color: PharmaLeadColors.textSecondary),
                 ),
               ),
             )
@@ -197,16 +204,11 @@ class TerritoryScreen extends ConsumerWidget {
                 lead.lat,
                 lead.lng,
               );
-              final pColor = _priorityColor(lead.priority);
-              return Card(
-                color: const Color(0xFF0D131E),
+              return GlassCard(
                 margin: const EdgeInsets.only(bottom: 10),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  side: const BorderSide(color: Color(0xFF1F2A3C)),
-                ),
+                padding: EdgeInsets.zero,
                 child: InkWell(
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(16),
                   onTap: () {
                     Navigator.of(context).push(
                       MaterialPageRoute(builder: (_) => ActionDrawerScreen(lead: lead)),
@@ -219,46 +221,20 @@ class TerritoryScreen extends ConsumerWidget {
                       children: [
                         Row(
                           children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: pColor.withValues(alpha: 0.16),
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Text(
-                                '${lead.priority.toUpperCase()} · ${lead.mlScore.toStringAsFixed(0)}',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: pColor,
-                                ),
-                              ),
+                            StatusBadge(
+                              label: '${lead.priority} · ${lead.mlScore.toStringAsFixed(0)}',
                             ),
                             const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF141C2B),
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Text(
-                                lead.trackType,
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  color: Color(0xFF14B8A6),
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
+                            StatusBadge(label: lead.trackType),
                             const Spacer(),
                             Text(
                               _formatSlaCountdown(lead),
-                              style: TextStyle(
+                              style: PharmaLeadTheme.numericStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,
                                 color: lead.slaBreached
-                                    ? const Color(0xFFFB7185)
-                                    : const Color(0xFFF59E0B),
+                                    ? PharmaLeadColors.hotCritical
+                                    : PharmaLeadColors.signalOrange,
                               ),
                             ),
                           ],
@@ -269,13 +245,16 @@ class TerritoryScreen extends ConsumerWidget {
                           style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w700,
-                            color: Colors.white,
+                            color: PharmaLeadColors.textPrimary,
                           ),
                         ),
                         const SizedBox(height: 3),
                         Text(
                           '${lead.organizationName} · ${lead.specialty.replaceAll('_', ' ')}',
-                          style: const TextStyle(fontSize: 13, color: Color(0xFF94A3B8)),
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: PharmaLeadColors.textSecondary,
+                          ),
                         ),
                         const SizedBox(height: 10),
                         Row(
@@ -283,15 +262,19 @@ class TerritoryScreen extends ConsumerWidget {
                             const Icon(
                               Icons.near_me_outlined,
                               size: 14,
-                              color: Color(0xFF14B8A6),
+                              color: PharmaLeadColors.clinicalTeal,
                             ),
                             const SizedBox(width: 4),
                             Text(
                               '${distKm.toStringAsFixed(1)} km away · ${lead.cityZone}',
-                              style: const TextStyle(fontSize: 12, color: Color(0xFFCBD5E1)),
+                              style: PharmaLeadTheme.numericStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: PharmaLeadColors.textSecondary,
+                              ),
                             ),
                             const Spacer(),
-                            const Icon(Icons.chevron_right, color: Color(0xFF64748B)),
+                            const Icon(Icons.chevron_right, color: PharmaLeadColors.coldMuted),
                           ],
                         ),
                       ],

@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/rep_auth_provider.dart';
 import '../../models/lead_model.dart';
+import '../../theme/pharmalead_theme.dart';
+import '../../theme/pharmalead_widgets.dart';
 
 class SyncQuotasScreen extends ConsumerStatefulWidget {
   const SyncQuotasScreen({super.key});
@@ -34,7 +36,7 @@ class _SyncQuotasScreenState extends ConsumerState<SyncQuotasScreen> {
     final rxLeads = state.leads.where((l) => l.isRx).take(10).toList();
 
     return RefreshIndicator(
-      color: const Color(0xFF14B8A6),
+      color: PharmaLeadColors.clinicalTeal,
       onRefresh: () async {
         await notifier.refreshData();
         await _loadQueue();
@@ -42,17 +44,11 @@ class _SyncQuotasScreenState extends ConsumerState<SyncQuotasScreen> {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: const Color(0xFF0D131E),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: state.pendingSyncCount > 0
-                    ? const Color(0xFFF59E0B)
-                    : const Color(0xFF14B8A6),
-              ),
-            ),
+          GlassCard(
+            borderColor: (state.pendingSyncCount > 0
+                    ? PharmaLeadColors.signalOrange
+                    : PharmaLeadColors.clinicalTeal)
+                .withValues(alpha: 0.55),
             child: Row(
               children: [
                 Icon(
@@ -60,8 +56,8 @@ class _SyncQuotasScreenState extends ConsumerState<SyncQuotasScreen> {
                       ? Icons.cloud_upload_outlined
                       : Icons.cloud_done_outlined,
                   color: state.pendingSyncCount > 0
-                      ? const Color(0xFFF59E0B)
-                      : const Color(0xFF14B8A6),
+                      ? PharmaLeadColors.signalOrange
+                      : PharmaLeadColors.clinicalTeal,
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -70,13 +66,17 @@ class _SyncQuotasScreenState extends ConsumerState<SyncQuotasScreen> {
                     children: [
                       Text(
                         'Offline SQLite Queue (${state.pendingSyncCount} pending)',
-                        style: const TextStyle(fontWeight: FontWeight.w700),
+                        style: PharmaLeadTheme.numericStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
+                      const SizedBox(height: 2),
                       Text(
                         state.isOnline
                             ? 'Connected to ${state.apiBaseUrl}'
                             : 'Offline — queued safely in local SQLite',
-                        style: const TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
+                        style: const TextStyle(fontSize: 12, color: PharmaLeadColors.textSecondary),
                       ),
                     ],
                   ),
@@ -96,51 +96,54 @@ class _SyncQuotasScreenState extends ConsumerState<SyncQuotasScreen> {
           if (_queueItems.isNotEmpty) ...[
             const SizedBox(height: 12),
             ..._queueItems.map(
-              (item) => Card(
-                color: const Color(0xFF141C2B),
-                child: ListTile(
-                  leading: const Icon(Icons.pending_actions, color: Color(0xFFF59E0B)),
-                  title: Text(item.actionType.toUpperCase()),
-                  subtitle: Text(item.createdAt, style: const TextStyle(fontSize: 11)),
+              (item) => GlassCard(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                child: Row(
+                  children: [
+                    const StatusBadge(label: 'Offline Queued', icon: Icons.pending_actions),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            item.actionType.toUpperCase(),
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                          ),
+                          Text(
+                            item.createdAt,
+                            style: const TextStyle(fontSize: 11, color: PharmaLeadColors.textSecondary),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
           ],
           const SizedBox(height: 18),
-          const Text(
-            'UCPMP 2024 PRESCRIBER SAMPLE QUOTAS (MAX 12 PACKS / YEAR)',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w800,
-              color: Color(0xFFF59E0B),
-              letterSpacing: 0.8,
-            ),
+          const SectionHeader(
+            icon: Icons.verified_user_outlined,
+            title: 'UCPMP 2024 Sample Quotas',
+            subtitle: 'Statutory cap: max 12 packs / year per prescriber',
+            accentColor: PharmaLeadColors.signalOrange,
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           if (rxLeads.isEmpty)
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: const Color(0xFF0D131E),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFF1F2A3C)),
-              ),
-              child: const Text(
+            const GlassCard(
+              child: Text(
                 'No Rx prescriber accounts assigned yet.',
-                style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
+                style: TextStyle(fontSize: 12, color: PharmaLeadColors.textSecondary),
               ),
             )
           else
             ...rxLeads.map((lead) {
               final used = lead.ytdSamplesUsed;
-              return Container(
+              return GlassCard(
                 margin: const EdgeInsets.only(bottom: 10),
                 padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0D131E),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFF1F2A3C)),
-                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -153,25 +156,23 @@ class _SyncQuotasScreenState extends ConsumerState<SyncQuotasScreen> {
                             style: const TextStyle(fontWeight: FontWeight.w700),
                           ),
                         ),
-                        Text(
-                          '$used / 12 Packs',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            color: used >= 12
-                                ? const Color(0xFFFB7185)
-                                : const Color(0xFF14B8A6),
-                          ),
+                        StatusBadge(
+                          label: '$used / 12 Packs',
+                          color: used >= 12
+                              ? PharmaLeadColors.hotCritical
+                              : PharmaLeadColors.clinicalTealBright,
                         ),
                       ],
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 8),
                     LinearProgressIndicator(
                       value: (used / 12.0).clamp(0.0, 1.0),
                       minHeight: 7,
-                      backgroundColor: const Color(0xFF141C2B),
+                      borderRadius: BorderRadius.circular(4),
+                      backgroundColor: PharmaLeadColors.inputFill,
                       color: used >= 12
-                          ? const Color(0xFFFB7185)
-                          : const Color(0xFF14B8A6),
+                          ? PharmaLeadColors.hotCritical
+                          : PharmaLeadColors.clinicalTeal,
                     ),
                   ],
                 ),

@@ -7,6 +7,8 @@ import '../../auth/rep_auth_provider.dart';
 import '../../models/lead_model.dart';
 import '../../services/offline_db.dart';
 import '../../services/ucpmp_guard.dart';
+import '../../theme/pharmalead_theme.dart';
+import '../../theme/pharmalead_widgets.dart';
 
 class ActionDrawerScreen extends ConsumerStatefulWidget {
   final LeadItem lead;
@@ -249,81 +251,65 @@ class _ActionDrawerScreenState extends ConsumerState<ActionDrawerScreen> {
         [];
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.lead.fullName),
-        backgroundColor: const Color(0xFF0D131E),
-      ),
+      appBar: AppBar(title: Text(widget.lead.fullName)),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
           if (_statusNote != null)
-            Container(
+            GlassCard(
               margin: const EdgeInsets.only(bottom: 12),
               padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: const Color(0xFF141C2B),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFF59E0B)),
-              ),
+              borderColor: PharmaLeadColors.signalOrange.withValues(alpha: 0.65),
               child: Text(
                 _statusNote!,
-                style: const TextStyle(color: Color(0xFFFDE68A), fontSize: 13),
+                style: const TextStyle(color: PharmaLeadColors.warmWarning, fontSize: 13),
               ),
             ),
-          Container(
+          GlassCard(
             padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: const Color(0xFF0D131E),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFF1F2A3C)),
-            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  '${widget.lead.organizationName} · ${widget.lead.organizationType}',
-                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${widget.lead.organizationName} · ${widget.lead.organizationType}',
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                      ),
+                    ),
+                    StatusBadge(label: widget.lead.trackType),
+                  ],
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 6),
                 Text(
-                  '${widget.lead.trackType} · ${widget.lead.specialty.replaceAll('_', ' ')} · ML Score ${widget.lead.mlScore.toStringAsFixed(1)}',
-                  style: const TextStyle(color: Color(0xFF14B8A6), fontSize: 13),
+                  '${widget.lead.specialty.replaceAll('_', ' ')} · ML Score ${widget.lead.mlScore.toStringAsFixed(1)}',
+                  style: PharmaLeadTheme.numericStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: PharmaLeadColors.clinicalTealBright,
+                  ),
                 ),
               ],
             ),
           ),
           const SizedBox(height: 16),
           if (widget.lead.isRx && activeProduct != null) ...[
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: const Color(0xFF0D131E),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: const Color(0xFF14B8A6)),
-              ),
+            GlassCard(
+              borderColor: PharmaLeadColors.clinicalTeal.withValues(alpha: 0.55),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          _usingLiveCopilot
-                              ? '60-SEC OPD FLASHCARD · LIVE RAG'
-                              : '60-SEC OPD WAITING ROOM FLASHCARD',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            color: Color(0xFF14B8A6),
-                          ),
-                        ),
-                      ),
-                      FilledButton.icon(
-                        onPressed: () => _play15sAudioBrief(activeProduct),
-                        icon: const Icon(Icons.volume_up_outlined, size: 18),
-                        label: const Text('Play 15s Audio Brief'),
-                      ),
-                    ],
+                  SectionHeader(
+                    icon: Icons.bolt,
+                    title: _usingLiveCopilot
+                        ? '60s OPD Flashcard · Live RAG'
+                        : '60s OPD Waiting Room Flashcard',
+                    trailing: FilledButton.icon(
+                      onPressed: () => _play15sAudioBrief(activeProduct),
+                      icon: const Icon(Icons.volume_up_outlined, size: 18),
+                      label: const Text('Play 15s Audio'),
+                    ),
                   ),
                   const SizedBox(height: 10),
                   if (liveBullets.isNotEmpty)
@@ -344,13 +330,7 @@ class _ActionDrawerScreenState extends ConsumerState<ActionDrawerScreen> {
               ),
             ),
             const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: const Color(0xFF0D131E),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: const Color(0xFF1F2A3C)),
-              ),
+            GlassCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -361,7 +341,7 @@ class _ActionDrawerScreenState extends ConsumerState<ActionDrawerScreen> {
                     style: const TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w800,
-                      color: Color(0xFF94A3B8),
+                      color: PharmaLeadColors.textSecondary,
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -380,13 +360,7 @@ class _ActionDrawerScreenState extends ConsumerState<ActionDrawerScreen> {
               ),
             ),
             const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: const Color(0xFF0D131E),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: const Color(0xFF1F2A3C)),
-              ),
+            GlassCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -398,14 +372,15 @@ class _ActionDrawerScreenState extends ConsumerState<ActionDrawerScreen> {
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w800,
-                          color: Color(0xFFF59E0B),
+                          color: PharmaLeadColors.signalOrange,
                         ),
                       ),
                       Text(
                         '$_ytdSamplesUsed / 12 Packs Used This Year',
-                        style: const TextStyle(
+                        style: PharmaLeadTheme.numericStyle(
+                          fontSize: 12,
                           fontWeight: FontWeight.w700,
-                          color: Color(0xFFF59E0B),
+                          color: PharmaLeadColors.signalOrange,
                         ),
                       ),
                     ],
@@ -414,16 +389,20 @@ class _ActionDrawerScreenState extends ConsumerState<ActionDrawerScreen> {
                   LinearProgressIndicator(
                     value: (_ytdSamplesUsed / 12.0).clamp(0.0, 1.0),
                     minHeight: 8,
-                    backgroundColor: const Color(0xFF141C2B),
+                    borderRadius: BorderRadius.circular(4),
+                    backgroundColor: PharmaLeadColors.inputFill,
                     color: _ytdSamplesUsed >= 12
-                        ? const Color(0xFFFB7185)
-                        : const Color(0xFF14B8A6),
+                        ? PharmaLeadColors.hotCritical
+                        : PharmaLeadColors.clinicalTeal,
                   ),
                   const SizedBox(height: 12),
                   Row(
                     children: [
                       Expanded(
-                        child: Text('Packs: $_requestedPacks (Courses: $_patientCourses)'),
+                        child: Text(
+                          'Packs: $_requestedPacks (Courses: $_patientCourses)',
+                          style: PharmaLeadTheme.numericStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                        ),
                       ),
                       IconButton(
                         onPressed: _requestedPacks > 1
@@ -448,13 +427,8 @@ class _ActionDrawerScreenState extends ConsumerState<ActionDrawerScreen> {
               ),
             ),
           ] else ...[
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: const Color(0xFF0D131E),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: const Color(0xFF14B8A6)),
-              ),
+            GlassCard(
+              borderColor: PharmaLeadColors.clinicalTeal.withValues(alpha: 0.55),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -465,18 +439,21 @@ class _ActionDrawerScreenState extends ConsumerState<ActionDrawerScreen> {
                     style: const TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w800,
-                      color: Color(0xFF14B8A6),
+                      color: PharmaLeadColors.clinicalTealBright,
                     ),
                   ),
                   if (_liveCopilotBrief?['pitch_summary'] != null) ...[
                     const SizedBox(height: 8),
                     Text(
                       _liveCopilotBrief!['pitch_summary'].toString(),
-                      style: const TextStyle(fontSize: 12, color: Color(0xFFCBD5E1)),
+                      style: const TextStyle(fontSize: 12, color: PharmaLeadColors.textSecondary),
                     ),
                   ],
                   const SizedBox(height: 10),
-                  Text('Order Quantity: $_otcBoxes Boxes (+${otcCalc.bonusBoxes} Bonus Boxes)'),
+                  Text(
+                    'Order Quantity: $_otcBoxes Boxes (+${otcCalc.bonusBoxes} Bonus Boxes)',
+                    style: PharmaLeadTheme.numericStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                  ),
                   Slider(
                     value: _otcBoxes.toDouble(),
                     min: 5,
@@ -499,25 +476,21 @@ class _ActionDrawerScreenState extends ConsumerState<ActionDrawerScreen> {
                   const Divider(),
                   Text(
                     'Net Invoice: INR ${otcCalc.netInvoiceInr} | Effective Margin: ${otcCalc.effectiveMarginPct}%',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w800,
-                      color: Color(0xFF2DD4BF),
+                    style: PharmaLeadTheme.numericStyle(
+                      fontSize: 13,
+                      color: PharmaLeadColors.compliantGreen,
                     ),
                   ),
                 ],
               ),
             ),
             const SizedBox(height: 12),
-            Container(
+            GlassCard(
               padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: const Color(0xFF2B121B),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFFB7185)),
-              ),
+              borderColor: PharmaLeadColors.hotCritical.withValues(alpha: 0.65),
               child: Text(
                 'UCPMP 2024 Statutory Notice: Rx physician sample dispatches are hard-blocked for ${widget.lead.organizationType} non-prescriber accounts.',
-                style: const TextStyle(color: Color(0xFFFECDD3), fontSize: 12),
+                style: const TextStyle(color: PharmaLeadColors.hotCritical, fontSize: 12),
               ),
             ),
           ],

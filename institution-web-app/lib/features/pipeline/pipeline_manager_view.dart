@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/lead_model.dart';
 import '../../auth/institution_auth_provider.dart';
+import '../../theme/pharmalead_theme.dart';
+import '../../theme/pharmalead_widgets.dart';
 
 class PipelineManagerView extends ConsumerStatefulWidget {
   const PipelineManagerView({super.key});
@@ -72,11 +74,11 @@ class _PipelineManagerViewState extends ConsumerState<PipelineManagerView> {
         const SizedBox(height: 14),
         ...filtered.map(
           (lead) => Card(
-            color: const Color(0xFF0D131E),
-            margin: const EdgeInsets.only(bottom: 8),
+            color: PharmaLeadColors.surface,
+            margin: const EdgeInsets.only(bottom: 10),
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: const BorderSide(color: Color(0xFF1F2A3C)),
+              borderRadius: BorderRadius.circular(14),
+              side: BorderSide(color: PharmaLeadColors.hairlineBorder),
             ),
             child: ListTile(
               onTap: () => _openLeadDetailSheet(lead),
@@ -199,9 +201,25 @@ class _LeadDetail360SheetState extends ConsumerState<_LeadDetail360Sheet> {
                       widget.lead.fullName,
                       style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
                     ),
-                    Text(
-                      '${widget.lead.organizationName} · ${widget.lead.trackType} · ML ${widget.lead.mlScore.toStringAsFixed(1)} · AI Conf ${(widget.lead.aiConfidence * 100).toStringAsFixed(0)}%',
-                      style: const TextStyle(fontSize: 12, color: Color(0xFF14B8A6)),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            '${widget.lead.organizationName} · ${widget.lead.trackType}',
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: PharmaLeadColors.textSecondary,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        StatusBadge(
+                          label: 'ML ${widget.lead.mlScore.toStringAsFixed(1)} · Conf ${(widget.lead.aiConfidence * 100).toStringAsFixed(0)}%',
+                          color: PharmaLeadColors.clinicalTealBright,
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -212,27 +230,24 @@ class _LeadDetail360SheetState extends ConsumerState<_LeadDetail360Sheet> {
 
           if (_toast != null) ...[
             const SizedBox(height: 8),
-            Text(_toast!, style: const TextStyle(color: Color(0xFFF59E0B), fontSize: 12)),
+            Text(_toast!, style: const TextStyle(color: PharmaLeadColors.warmWarning, fontSize: 12)),
           ],
 
           const SizedBox(height: 14),
 
           // SHAP BarChart
           if (shapList.isNotEmpty)
-            Container(
+            GlassCard(
               padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: const Color(0xFF141C2B),
-                borderRadius: BorderRadius.circular(12),
-              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'SHAP FEATURE ATTRIBUTIONS',
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF14B8A6)),
+                  const SectionHeader(
+                    icon: Icons.bar_chart_rounded,
+                    title: 'SHAP FEATURE ATTRIBUTIONS',
+                    accentColor: PharmaLeadColors.clinicalTealBright,
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   SizedBox(
                     height: 130,
                     child: BarChart(
@@ -266,8 +281,11 @@ class _LeadDetail360SheetState extends ConsumerState<_LeadDetail360Sheet> {
                             barRods: [
                               BarChartRodData(
                                 toY: val,
-                                color: val >= 0 ? const Color(0xFF14B8A6) : const Color(0xFFFB7185),
+                                color: val >= 0
+                                    ? PharmaLeadColors.clinicalTealBright
+                                    : PharmaLeadColors.hotCritical,
                                 width: 16,
+                                borderRadius: BorderRadius.circular(4),
                               ),
                             ],
                           );
@@ -283,27 +301,25 @@ class _LeadDetail360SheetState extends ConsumerState<_LeadDetail360Sheet> {
 
           // Counterfactual What-If Tips
           if (cfs.isNotEmpty)
-            Container(
+            GlassCard(
               padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: const Color(0xFF141C2B),
-                borderRadius: BorderRadius.circular(12),
-              ),
+              borderColor: PharmaLeadColors.warmWarning.withValues(alpha: 0.45),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'WHAT-IF COUNTERFACTUAL TIPS',
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFFF59E0B)),
+                  const SectionHeader(
+                    icon: Icons.lightbulb_outline,
+                    title: 'WHAT-IF COUNTERFACTUAL TIPS',
+                    accentColor: PharmaLeadColors.warmWarning,
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   ...cfs.map((c) {
                     final m = c as Map;
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 6),
                       child: Text(
                         '• ${m['action']} (+${m['score_delta']} → ${m['projected_ml_score']})',
-                        style: const TextStyle(fontSize: 12),
+                        style: PharmaLeadTheme.tabularNumeric(fontSize: 12),
                       ),
                     );
                   }),
@@ -316,7 +332,11 @@ class _LeadDetail360SheetState extends ConsumerState<_LeadDetail360Sheet> {
           // Opportunity Stage Progression
           const Text(
             'OPPORTUNITY STAGE',
-            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF94A3B8)),
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+              color: PharmaLeadColors.textSecondary,
+            ),
           ),
           const SizedBox(height: 6),
           Wrap(
@@ -340,12 +360,17 @@ class _LeadDetail360SheetState extends ConsumerState<_LeadDetail360Sheet> {
           if (reps.isNotEmpty) ...[
             const Text(
               'MANUAL REP OVERRIDE (AUDITED)',
-              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF94A3B8)),
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                color: PharmaLeadColors.textSecondary,
+              ),
             ),
             const SizedBox(height: 6),
             DropdownButtonFormField<String>(
+              isExpanded: true,
               initialValue: _selectedRepId ?? reps.first['id']?.toString(),
-              decoration: const InputDecoration(border: OutlineInputBorder(), isDense: true),
+              decoration: const InputDecoration(isDense: true),
               items: reps
                   .map(
                     (r) => DropdownMenuItem(
@@ -361,7 +386,6 @@ class _LeadDetail360SheetState extends ConsumerState<_LeadDetail360Sheet> {
               controller: _reasonCtrl,
               decoration: const InputDecoration(
                 labelText: 'Mandatory Override Audit Reason',
-                border: OutlineInputBorder(),
                 isDense: true,
               ),
             ),
@@ -384,9 +408,49 @@ class _LeadDetail360SheetState extends ConsumerState<_LeadDetail360Sheet> {
           ],
 
           const SizedBox(height: 14),
-          Text('UCPMP Annual Quota Used: $ytdPacks / 12 Packs', style: const TextStyle(fontSize: 12)),
-          const SizedBox(height: 6),
-          LinearProgressIndicator(value: (ytdPacks / 12.0).clamp(0.0, 1.0)),
+          GlassCard(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'UCPMP ANNUAL QUOTA USED',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: PharmaLeadColors.textSecondary,
+                      ),
+                    ),
+                    StatusBadge(
+                      label: '$ytdPacks / 12 Packs',
+                      color: ytdPacks >= 12
+                          ? PharmaLeadColors.hotCritical
+                          : (ytdPacks >= 9
+                              ? PharmaLeadColors.warmWarning
+                              : PharmaLeadColors.compliantGreen),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(999),
+                  child: LinearProgressIndicator(
+                    minHeight: 7,
+                    value: (ytdPacks / 12.0).clamp(0.0, 1.0),
+                    color: ytdPacks >= 12
+                        ? PharmaLeadColors.hotCritical
+                        : (ytdPacks >= 9
+                            ? PharmaLeadColors.warmWarning
+                            : PharmaLeadColors.clinicalTealBright),
+                    backgroundColor: PharmaLeadColors.inputFill,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );

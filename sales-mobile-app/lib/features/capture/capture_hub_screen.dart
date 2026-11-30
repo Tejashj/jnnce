@@ -7,6 +7,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 
 import '../../auth/rep_auth_provider.dart';
+import '../../theme/pharmalead_theme.dart';
+import '../../theme/pharmalead_widgets.dart';
 
 class CaptureHubScreen extends ConsumerStatefulWidget {
   const CaptureHubScreen({super.key});
@@ -149,50 +151,32 @@ class _CaptureHubScreenState extends ConsumerState<CaptureHubScreen> {
       padding: const EdgeInsets.all(16),
       children: [
         if (_feedbackMessage != null)
-          Container(
+          GlassCard(
             margin: const EdgeInsets.only(bottom: 14),
             padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: const Color(0xFF141C2B),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFF14B8A6)),
-            ),
+            borderColor: PharmaLeadColors.clinicalTeal.withValues(alpha: 0.6),
             child: Text(
               _feedbackMessage!,
-              style: const TextStyle(color: Color(0xFF2DD4BF), fontWeight: FontWeight.w600),
+              style: const TextStyle(
+                color: PharmaLeadColors.clinicalTealBright,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: const Color(0xFF0D131E),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFF1F2A3C)),
-          ),
+        GlassCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Row(
-                children: [
-                  Icon(Icons.document_scanner_outlined, color: Color(0xFF14B8A6)),
-                  SizedBox(width: 8),
-                  Text(
-                    'ZERO-TYPING CAMERA & INVOICE OCR SCANNER',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.8,
-                      color: Color(0xFF14B8A6),
-                    ),
-                  ),
-                ],
+              const SectionHeader(
+                icon: Icons.document_scanner_outlined,
+                title: 'Zero-Typing Camera & Invoice OCR',
+                subtitle: 'Scan visiting cards, conference badges, or distributor invoices',
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               TextField(
                 controller: _ocrHintController,
                 decoration: const InputDecoration(
                   labelText: 'Optional Context Hint (Visiting Card / Badge / Invoice)',
-                  border: OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 12),
@@ -214,16 +198,11 @@ class _CaptureHubScreenState extends ConsumerState<CaptureHubScreen> {
               ),
               if (_ocrExtracted != null) ...[
                 const SizedBox(height: 12),
-                Container(
-                  width: double.infinity,
+                GlassCard(
                   padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF141C2B),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
                   child: Text(
                     'Extracted Fields:\n$_ocrExtracted',
-                    style: const TextStyle(fontSize: 12, color: Color(0xFFE2E8F0)),
+                    style: const TextStyle(fontSize: 12, color: PharmaLeadColors.textPrimary),
                   ),
                 ),
               ],
@@ -231,30 +210,19 @@ class _CaptureHubScreenState extends ConsumerState<CaptureHubScreen> {
           ),
         ),
         const SizedBox(height: 16),
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: const Color(0xFF0D131E),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFF1F2A3C)),
-          ),
+        GlassCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Row(
-                children: [
-                  Icon(Icons.mic_none_outlined, color: Color(0xFFF59E0B)),
-                  SizedBox(width: 8),
-                  Text(
-                    '15-SECOND MULTILINGUAL VOICE DEBRIEF',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.8,
-                      color: Color(0xFFF59E0B),
-                    ),
-                  ),
-                ],
+              SectionHeader(
+                icon: Icons.mic_none_outlined,
+                title: '15-Second Multilingual Voice Debrief',
+                subtitle: 'English, Kannada & Hindi with automated ADR screening',
+                accentColor: PharmaLeadColors.signalOrange,
+                trailing: StatusBadge(
+                  label: '${state.currentLat.toStringAsFixed(2)}, ${state.currentLng.toStringAsFixed(2)}',
+                  icon: Icons.my_location,
+                ),
               ),
               const SizedBox(height: 12),
               if (leads.isNotEmpty)
@@ -289,9 +257,9 @@ class _CaptureHubScreenState extends ConsumerState<CaptureHubScreen> {
                   FilledButton.icon(
                     style: FilledButton.styleFrom(
                       backgroundColor: _isRecording
-                          ? const Color(0xFFFB7185)
-                          : const Color(0xFF14B8A6),
-                      foregroundColor: Colors.black,
+                          ? PharmaLeadColors.hotCritical
+                          : PharmaLeadColors.clinicalTeal,
+                      foregroundColor: Colors.white,
                     ),
                     onPressed: _toggleVoiceRecording,
                     icon: Icon(_isRecording ? Icons.stop : Icons.mic),
@@ -302,7 +270,11 @@ class _CaptureHubScreenState extends ConsumerState<CaptureHubScreen> {
                   const SizedBox(width: 12),
                   Text(
                     'GPS: ${state.currentLat.toStringAsFixed(3)}, ${state.currentLng.toStringAsFixed(3)}',
-                    style: const TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
+                    style: PharmaLeadTheme.numericStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                      color: PharmaLeadColors.textSecondary,
+                    ),
                   ),
                 ],
               ),
@@ -312,7 +284,6 @@ class _CaptureHubScreenState extends ConsumerState<CaptureHubScreen> {
                 maxLines: 3,
                 decoration: const InputDecoration(
                   labelText: 'Voice Transcript / Visit Notes (Auto-screened for ADR & MSL)',
-                  border: OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 12),
@@ -327,7 +298,7 @@ class _CaptureHubScreenState extends ConsumerState<CaptureHubScreen> {
                   const SizedBox(width: 10),
                   FilledButton.icon(
                     style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFFDC2626),
+                      backgroundColor: PharmaLeadColors.hotCritical,
                       foregroundColor: Colors.white,
                     ),
                     onPressed: () => _submitVoiceDebrief(forceAdrAlert: true),

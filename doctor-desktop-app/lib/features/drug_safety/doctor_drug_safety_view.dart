@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/doctor_auth_provider.dart';
 import '../../models/doctor_models.dart';
+import '../../theme/pharmalead_theme.dart';
+import '../../theme/pharmalead_widgets.dart';
 
 class DoctorDrugSafetyView extends ConsumerStatefulWidget {
   const DoctorDrugSafetyView({super.key});
@@ -77,14 +79,9 @@ class _DoctorDrugSafetyViewState extends ConsumerState<DoctorDrugSafetyView> {
 
   Widget _productCard(ClinicalProductItem p) {
     final vColor = _verdictColor(p.safetyVerdict);
-    return Container(
+    return GlassCard(
       margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0D131E),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: vColor.withValues(alpha: 0.45)),
-      ),
+      borderColor: vColor.withValues(alpha: 0.45),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -103,7 +100,7 @@ class _DoctorDrugSafetyViewState extends ConsumerState<DoctorDrugSafetyView> {
                       p.composition.isNotEmpty
                           ? 'Active Composition: ${p.composition}'
                           : 'Category: ${p.therapeuticCategory}',
-                      style: const TextStyle(fontSize: 12, color: Color(0xFF38BDF8)),
+                      style: const TextStyle(fontSize: 12, color: PharmaLeadColors.infoSky),
                     ),
                   ],
                 ),
@@ -111,25 +108,14 @@ class _DoctorDrugSafetyViewState extends ConsumerState<DoctorDrugSafetyView> {
               Wrap(
                 spacing: 6,
                 children: [
-                  Chip(
-                    label: Text(
-                      p.isControlledSedative
-                          ? 'Schedule H1 / Controlled'
-                          : (p.rxRequired ? 'Rx (Schedule H)' : 'OTC'),
-                      style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700),
-                    ),
-                    visualDensity: VisualDensity.compact,
+                  StatusBadge(
+                    label: p.isControlledSedative
+                        ? 'Schedule H1 / Controlled'
+                        : (p.rxRequired ? 'Rx (Schedule H)' : 'OTC'),
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: vColor.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      '${p.safetyVerdict} (${p.safetyScore.toStringAsFixed(0)}/100)',
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: vColor),
-                    ),
+                  StatusBadge(
+                    label: '${p.safetyVerdict} (${p.safetyScore.toStringAsFixed(0)}/100)',
+                    color: vColor,
                   ),
                 ],
               ),
