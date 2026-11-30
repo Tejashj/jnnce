@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import io
 import json
 import logging
 import os
@@ -33,6 +34,13 @@ except ImportError:  # pragma: no cover - minimal local env without redis/rq
     redis = None  # type: ignore[assignment]
     Queue = None  # type: ignore[assignment,misc]
     Worker = None  # type: ignore[assignment,misc]
+
+try:
+    import pytesseract
+    from PIL import Image as PILImage
+except ImportError:  # pragma: no cover - optional in minimal local env without OCR libs
+    pytesseract = None  # type: ignore[assignment]
+    PILImage = None  # type: ignore[assignment]
 
 logger = logging.getLogger(__name__)
 DEFAULT_TENANT_ID = "11111111-1111-4111-8111-111111111111"
@@ -128,14 +136,13 @@ def task_process_ocr_document(
     ocr_text = text_hint or ""
 
     if raw_bytes and not ocr_text:
-        try:
-            import io
-            import pytesseract
-            from PIL import Image
-
-            img = Image.open(io.BytesIO(raw_bytes))
-            ocr_text = pytesseract.image_to_string(img)
-        except Exception:
+        if pytesseract is not None and PILImage is not None:
+            try:
+                img = PILImage.open(io.BytesIO(raw_bytes))
+                ocr_text = pytesseract.image_to_string(img)
+            except Exception:
+                ocr_text = filename
+        else:
             ocr_text = filename
 
     is_invoice = "invoice" in filename.lower() or "pharmacy" in ocr_text.lower()

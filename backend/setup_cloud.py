@@ -14,6 +14,20 @@ from typing import Any
 
 import httpx
 
+try:
+    from supabase import create_client as create_supabase_client
+except ImportError:  # pragma: no cover - optional in minimal local env
+    create_supabase_client = None
+
+try:
+    import firebase_admin
+    from firebase_admin import credentials as firebase_credentials
+    from firebase_admin import firestore as firebase_firestore
+except ImportError:  # pragma: no cover - optional in minimal local env
+    firebase_admin = None
+    firebase_credentials = None
+    firebase_firestore = None
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
@@ -214,11 +228,17 @@ def verify_environment(repo_root: Path = REPO_ROOT) -> list[CheckResult]:
                 "Credentials empty — running in local_sqlite fallback mode.",
             )
         )
+    elif create_supabase_client is None:
+        results.append(
+            CheckResult(
+                "Supabase PostgreSQL",
+                "FAIL",
+                "Missing 'supabase' package. Install backend dependencies: pip install -r backend/requirements.txt",
+            )
+        )
     else:
         try:
-            from supabase import create_client
-
-            client = create_client(supa_url, supa_key)
+            client = create_supabase_client(supa_url, supa_key)
             missing_tables = []
             for tbl in ("leads", "sales_reps"):
                 try:
@@ -273,16 +293,21 @@ def verify_environment(repo_root: Path = REPO_ROOT) -> list[CheckResult]:
                         f"{sa_path.name} missing required fields: {missing_keys}",
                     )
                 )
+            elif firebase_admin is None or firebase_credentials is None or firebase_firestore is None:
+                results.append(
+                    CheckResult(
+                        "Firebase Admin & Firestore",
+                        "FAIL",
+                        "Missing 'firebase-admin' package. Install backend dependencies: pip install -r backend/requirements.txt",
+                    )
+                )
             else:
-                import firebase_admin
-                from firebase_admin import credentials, firestore
-
                 app_name = "setup-cloud-verify"
                 if app_name in firebase_admin._apps:
                     fb_app = firebase_admin.get_app(app_name)
                 else:
-                    fb_app = firebase_admin.initialize_app(credentials.Certificate(str(sa_path)), name=app_name)
-                db = firestore.client(app=fb_app)
+                    fb_app = firebase_admin.initialize_app(firebase_credentials.Certificate(str(sa_path)), name=app_name)
+                db = firebase_firestore.client(app=fb_app)
                 ping_ref = db.collection("_healthcheck").document("ping")
                 now_iso = datetime.now(timezone.utc).isoformat()
                 ping_ref.set({"status": "ok", "checked_at": now_iso}, merge=True)
