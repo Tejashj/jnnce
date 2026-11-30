@@ -1,0 +1,6 @@
+account_name,organization_type,track,therapeutic_area,gst_drug_license,contact_no,email_id,city,zone,sku,source
+Karnataka Pharma Stockists LLP,Distributor,OTC,OTC_Retail,29AAACK8877G1Z2,9900552201,orders@karnatakastockists.in,Bengaluru,Bengaluru_Central,VitaBoost Daily Syrup 200ml (50+8 Slab),ERP_Secondary_Sales_Nov2026
+Surya Healthcare Distributors,Distributor,OTC,OTC_Retail,29AAACS2219N1Z3,9900552202,billing@suryadistributors.in,Mysuru,Mysuru_North,QuickFlex Pain Gel 50g (25+3 Slab),ERP_Secondary_Sales_Nov2026
+Coastal Drug House Mangaluru,Distributor,OTC,OTC_Retail,29AAACC6631T1Z4,9900552203,dispatch@coastaldrughouse.in,Mangaluru,Mangaluru_Central,HydroElectrolyte Tetra 200ml (50+8 Slab),ERP_Secondary_Sales_Nov2026
+Hubballi MedMart Agencies,Distributor,OTC,OTC_Retail,29AAACH7740V1Z5,9900552204,purchase@hubballimedmart.in,Hubballi,Hubballi_Central,DigestFast Antacid Sachet (50+8 Slab),ERP_Secondary_Sales_Nov2026
+,Pharmacy,INVALID_TRACK,OTC_Retail,29MISSING0000Z1,9845,invalid-email-format,Bengaluru,Bengaluru_South,Unknown SKU,ERP_Secondary_Sales_Nov2026

@@ -1,0 +1,382 @@
+[
+  {
+    "id": "ea3fe24f-2d02-5135-85db-7b1556fcad99",
+    "name": "Aarav Bhat",
+    "email": "aarav.bhat.1@pharmalead.in",
+    "role_type": "MR_Rx",
+    "specialty_tags": [
+      "Cardiology",
+      "Diabetology"
+    ],
+    "territory_zone": "Bengaluru_Central",
+    "city": "Bengaluru",
+    "lat": 12.990361,
+    "lng": 77.618114,
+    "active_lead_count": 12,
+    "max_capacity": 45,
+    "is_available": true,
+    "historical_win_rate": 0.312,
+    "sla_compliance_rate": 0.986
+  },
+  {
+    "id": "f721acb0-eaef-5e57-ba4e-af971f579fd4",
+    "name": "Arjun Joshi",
+    "email": "arjun.joshi.2@pharmalead.in",
+    "role_type": "MR_Rx",
+    "specialty_tags": [
+      "Neurology",
+      "Diabetology"
+    ],
+    "territory_zone": "Mysuru_South",
+    "city": "Mysuru",
+    "lat": 12.29538,
+    "lng": 76.618074,
+    "active_lead_count": 18,
+    "max_capacity": 45,
+    "is_available": true,
+    "historical_win_rate": 0.406,
+    "sla_compliance_rate": 0.979
+  },
+  {
+    "id": "4a4c7086-41ae-5008-a341-d25fe16fa2de",
+    "name": "Gautam Nair",
+    "email": "gautam.nair.3@pharmalead.in",
+    "role_type": "MR_Rx",
+    "specialty_tags": [
+      "General_Medicine",
+      "Diabetology"
+    ],
+    "territory_zone": "Mangaluru_Coastal",
+    "city": "Mangaluru",
+    "lat": 12.925788,
+    "lng": 74.834518,
+    "active_lead_count": 18,
+    "max_capacity": 45,
+    "is_available": true,
+    "historical_win_rate": 0.469,
+    "sla_compliance_rate": 0.85
+  },
+  {
+    "id": "95c88bfa-c33c-5c93-aee8-d037879e54f7",
+    "name": "Kavya Shenoy",
+    "email": "kavya.shenoy.4@pharmalead.in",
+    "role_type": "MR_Rx",
+    "specialty_tags": [
+      "General_Medicine",
+      "Diabetology"
+    ],
+    "territory_zone": "Hubballi_Dharwad",
+    "city": "Hubballi",
+    "lat": 15.360078,
+    "lng": 75.106977,
+    "active_lead_count": 15,
+    "max_capacity": 45,
+    "is_available": true,
+    "historical_win_rate": 0.61,
+    "sla_compliance_rate": 0.974
+  },
+  {
+    "id": "4a51e863-f098-5edc-bdf3-a2054901d385",
+    "name": "Manoj Hegde",
+    "email": "manoj.hegde.5@pharmalead.in",
+    "role_type": "MR_Rx",
+    "specialty_tags": [
+      "Neurology",
+      "Diabetology"
+    ],
+    "territory_zone": "Bengaluru_East",
+    "city": "Bengaluru",
+    "lat": 12.984908,
+    "lng": 77.603736,
+    "active_lead_count": 8,
+    "max_capacity": 45,
+    "is_available": true,
+    "historical_win_rate": 0.332,
+    "sla_compliance_rate": 0.942
+  },
+  {
+    "id": "db0b880e-466c-5934-b945-ae1efdc1b725",
+    "name": "Nikhil Menon",
+    "email": "nikhil.menon.6@pharmalead.in",
+    "role_type": "MR_Rx",
+    "specialty_tags": [
+      "General_Medicine",
+      "Diabetology"
+    ],
+    "territory_zone": "Mysuru_South",
+    "city": "Mysuru",
+    "lat": 12.282994,
+    "lng": 76.619056,
+    "active_lead_count": 21,
+    "max_capacity": 45,
+    "is_available": true,
+    "historical_win_rate": 0.44,
+    "sla_compliance_rate": 0.868
+  },
+  {
+    "id": "59b04c45-22ba-503e-9786-96919694c7a4",
+    "name": "Rahul Rao",
+    "email": "rahul.rao.7@pharmalead.in",
+    "role_type": "MR_Rx",
+    "specialty_tags": [
+      "Oncology",
+      "Cardiology"
+    ],
+    "territory_zone": "Mangaluru_Coastal",
+    "city": "Mangaluru",
+    "lat": 12.893488,
+    "lng": 74.872265,
+    "active_lead_count": 13,
+    "max_capacity": 45,
+    "is_available": true,
+    "historical_win_rate": 0.429,
+    "sla_compliance_rate": 0.965
+  },
+  {
+    "id": "f4e4e8d0-67b5-5dec-8655-58436c69038a",
+    "name": "Sanjana Desai",
+    "email": "sanjana.desai.8@pharmalead.in",
+    "role_type": "MR_Rx",
+    "specialty_tags": [
+      "Diabetology",
+      "Neurology"
+    ],
+    "territory_zone": "Hubballi_Dharwad",
+    "city": "Hubballi",
+    "lat": 15.348062,
+    "lng": 75.129804,
+    "active_lead_count": 10,
+    "max_capacity": 45,
+    "is_available": true,
+    "historical_win_rate": 0.412,
+    "sla_compliance_rate": 0.883
+  },
+  {
+    "id": "089c3a59-13c4-5d21-a073-1ddce640da0c",
+    "name": "Suresh Kamath",
+    "email": "suresh.kamath.9@pharmalead.in",
+    "role_type": "MR_Rx",
+    "specialty_tags": [
+      "Cardiology",
+      "Diabetology"
+    ],
+    "territory_zone": "Bengaluru_South",
+    "city": "Bengaluru",
+    "lat": 12.988573,
+    "lng": 77.596289,
+    "active_lead_count": 7,
+    "max_capacity": 45,
+    "is_available": true,
+    "historical_win_rate": 0.548,
+    "sla_compliance_rate": 0.94
+  },
+  {
+    "id": "a12310bf-e8ae-57c4-b528-e6158d246756",
+    "name": "Vidya Pai",
+    "email": "vidya.pai.10@pharmalead.in",
+    "role_type": "MR_Rx",
+    "specialty_tags": [
+      "Diabetology",
+      "Oncology"
+    ],
+    "territory_zone": "Mysuru_South",
+    "city": "Mysuru",
+    "lat": 12.284041,
+    "lng": 76.623428,
+    "active_lead_count": 18,
+    "max_capacity": 45,
+    "is_available": true,
+    "historical_win_rate": 0.328,
+    "sla_compliance_rate": 0.857
+  },
+  {
+    "id": "680ba5d6-81c9-5d0f-b5cb-39a7fccbdfc5",
+    "name": "Aarav Shetty",
+    "email": "aarav.shetty.11@pharmalead.in",
+    "role_type": "MR_Rx",
+    "specialty_tags": [
+      "Oncology",
+      "Diabetology"
+    ],
+    "territory_zone": "Mangaluru_Coastal",
+    "city": "Mangaluru",
+    "lat": 12.872028,
+    "lng": 74.847628,
+    "active_lead_count": 13,
+    "max_capacity": 45,
+    "is_available": true,
+    "historical_win_rate": 0.496,
+    "sla_compliance_rate": 0.923
+  },
+  {
+    "id": "1420fdd7-4ec9-5028-9031-c60ca249d079",
+    "name": "Arjun Iyer",
+    "email": "arjun.iyer.12@pharmalead.in",
+    "role_type": "MR_Rx",
+    "specialty_tags": [
+      "Cardiology",
+      "Neurology"
+    ],
+    "territory_zone": "Hubballi_Dharwad",
+    "city": "Hubballi",
+    "lat": 15.355982,
+    "lng": 75.112441,
+    "active_lead_count": 10,
+    "max_capacity": 45,
+    "is_available": true,
+    "historical_win_rate": 0.353,
+    "sla_compliance_rate": 0.901
+  },
+  {
+    "id": "d5af7bbf-6610-5650-86b2-8d70442005ba",
+    "name": "Gautam Murthy",
+    "email": "gautam.murthy.13@pharmalead.in",
+    "role_type": "Trade_OTC",
+    "specialty_tags": [
+      "OTC_Retail",
+      "Chemist_Chain"
+    ],
+    "territory_zone": "Bengaluru_Central",
+    "city": "Bengaluru",
+    "lat": 12.939708,
+    "lng": 77.566268,
+    "active_lead_count": 18,
+    "max_capacity": 60,
+    "is_available": true,
+    "historical_win_rate": 0.376,
+    "sla_compliance_rate": 0.884
+  },
+  {
+    "id": "12ed3b0a-0b56-5041-9a03-a3ec1798c063",
+    "name": "Kavya Reddy",
+    "email": "kavya.reddy.14@pharmalead.in",
+    "role_type": "Trade_OTC",
+    "specialty_tags": [
+      "OTC_Retail",
+      "Chemist_Chain"
+    ],
+    "territory_zone": "Mysuru_South",
+    "city": "Mysuru",
+    "lat": 12.313062,
+    "lng": 76.628719,
+    "active_lead_count": 5,
+    "max_capacity": 60,
+    "is_available": true,
+    "historical_win_rate": 0.547,
+    "sla_compliance_rate": 0.94
+  },
+  {
+    "id": "00852f46-b2fc-5674-a49e-55372f1a56d4",
+    "name": "Manoj Gowda",
+    "email": "manoj.gowda.15@pharmalead.in",
+    "role_type": "Trade_OTC",
+    "specialty_tags": [
+      "OTC_Retail",
+      "Chemist_Chain"
+    ],
+    "territory_zone": "Mangaluru_Coastal",
+    "city": "Mangaluru",
+    "lat": 12.906366,
+    "lng": 74.867419,
+    "active_lead_count": 10,
+    "max_capacity": 60,
+    "is_available": true,
+    "historical_win_rate": 0.288,
+    "sla_compliance_rate": 0.854
+  },
+  {
+    "id": "7d898437-4d3c-55b6-95fe-a597fb7b2e12",
+    "name": "Nikhil Kulkarni",
+    "email": "nikhil.kulkarni.16@pharmalead.in",
+    "role_type": "Trade_OTC",
+    "specialty_tags": [
+      "OTC_Retail",
+      "Chemist_Chain"
+    ],
+    "territory_zone": "Hubballi_Dharwad",
+    "city": "Hubballi",
+    "lat": 15.334804,
+    "lng": 75.136174,
+    "active_lead_count": 7,
+    "max_capacity": 60,
+    "is_available": true,
+    "historical_win_rate": 0.335,
+    "sla_compliance_rate": 0.915
+  },
+  {
+    "id": "2ef3ea7b-5b17-54c3-8fc6-ea76c616155f",
+    "name": "Rahul Patil",
+    "email": "rahul.patil.17@pharmalead.in",
+    "role_type": "Trade_OTC",
+    "specialty_tags": [
+      "OTC_Retail",
+      "Chemist_Chain"
+    ],
+    "territory_zone": "Bengaluru_East",
+    "city": "Bengaluru",
+    "lat": 12.983619,
+    "lng": 77.605763,
+    "active_lead_count": 13,
+    "max_capacity": 60,
+    "is_available": true,
+    "historical_win_rate": 0.41,
+    "sla_compliance_rate": 0.885
+  },
+  {
+    "id": "e24554db-b14c-5564-ba03-c307295d7008",
+    "name": "Sanjana Bhat",
+    "email": "sanjana.bhat.18@pharmalead.in",
+    "role_type": "Trade_OTC",
+    "specialty_tags": [
+      "OTC_Retail",
+      "Chemist_Chain"
+    ],
+    "territory_zone": "Mysuru_South",
+    "city": "Mysuru",
+    "lat": 12.293807,
+    "lng": 76.597217,
+    "active_lead_count": 12,
+    "max_capacity": 60,
+    "is_available": true,
+    "historical_win_rate": 0.31,
+    "sla_compliance_rate": 0.858
+  },
+  {
+    "id": "e1f71a20-e9b2-58f6-9973-9d1216c3baa0",
+    "name": "Suresh Joshi",
+    "email": "suresh.joshi.19@pharmalead.in",
+    "role_type": "Trade_OTC",
+    "specialty_tags": [
+      "OTC_Retail",
+      "Chemist_Chain"
+    ],
+    "territory_zone": "Mangaluru_Coastal",
+    "city": "Mangaluru",
+    "lat": 12.889169,
+    "lng": 74.865994,
+    "active_lead_count": 13,
+    "max_capacity": 60,
+    "is_available": true,
+    "historical_win_rate": 0.37,
+    "sla_compliance_rate": 0.985
+  },
+  {
+    "id": "8cf4b932-14bd-5be7-9306-be07fe35f983",
+    "name": "Vidya Nair",
+    "email": "vidya.nair.20@pharmalead.in",
+    "role_type": "Trade_OTC",
+    "specialty_tags": [
+      "OTC_Retail",
+      "Chemist_Chain"
+    ],
+    "territory_zone": "Hubballi_Dharwad",
+    "city": "Hubballi",
+    "lat": 15.355793,
+    "lng": 75.142438,
+    "active_lead_count": 16,
+    "max_capacity": 60,
+    "is_available": true,
+    "historical_win_rate": 0.433,
+    "sla_compliance_rate": 0.881
+  }
+]

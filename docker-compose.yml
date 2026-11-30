@@ -1,0 +1,107 @@
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: pharmalead-redis
+    ports:
+      - "6379:6379"
+    networks:
+      - pharmalead-net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: pharmalead-backend
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+      - PYTHONPATH=/app
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - pharmalead-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 15s
+      retries: 5
+
+  worker:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: pharmalead-worker
+    working_dir: /app/backend
+    command: ["python", "worker.py"]
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+      - PYTHONPATH=/app
+    depends_on:
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    networks:
+      - pharmalead-net
+
+  web-app:
+    build:
+      context: ./web-app
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:8000
+    container_name: pharmalead-web
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:8000
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - pharmalead-net
+
+  discovery-agent:
+    build:
+      context: ./discovery-agent
+      dockerfile: Dockerfile
+    container_name: pharmalead-discovery-agent
+    command:
+      [
+        "python",
+        "agent.py",
+        "--city",
+        "Bengaluru",
+        "--specialty",
+        "Oncology",
+        "--track",
+        "Rx",
+        "--loop-seconds",
+        "300"
+      ]
+    environment:
+      - PHARMALEAD_API_URL=http://backend:8000
+      - DISCOVERY_INTERVAL_SEC=300
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - pharmalead-net
+
+networks:
+  pharmalead-net:
+    driver: bridge

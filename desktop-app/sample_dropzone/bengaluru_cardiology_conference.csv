@@ -1,0 +1,11 @@
+doctor_name,medical_reg_no,hospital,organization_type,track_type,specialty,phone,email,city,city_zone,lat,lng,product_interest,source
+Dr. Arvind Kulkarni,KMC-45821,Manipal Hospital Old Airport Road,Hospital,Rx,Cardiology,9845123001,arvind.kulkarni@manipal.org,Bengaluru,Bengaluru_Central,12.9592,77.6480,CardioShield 10mg,Bengaluru_Cardiology_Conf_2026
+Dr. Meenakshi Rao,KMC-51204,Narayana Institute of Cardiac Sciences,Hospital,Rx,Cardiology,9845123002,meenakshi.rao@narayanahealth.org,Bengaluru,Bengaluru_South,12.8085,77.6948,LipidStat 20mg,Bengaluru_Cardiology_Conf_2026
+Dr. Siddharth Hegde,KMC-48910,Aster CMI Hospital Hebbal,Hospital,Rx,Cardiology,9845123003,siddharth.hegde@astercmi.in,Bengaluru,Bengaluru_East,13.0542,77.5917,CardioShield 10mg,Bengaluru_Cardiology_Conf_2026
+Dr. Kavya Shenoy,KMC-60312,Apollo Hospitals Bannerghatta,Hospital,Rx,Cardiology,9845123004,kavya.shenoy@apollobangalore.com,Bengaluru,Bengaluru_South,12.8959,77.5988,LipidStat 20mg,Bengaluru_Cardiology_Conf_2026
+Dr. Pranav Deshmukh,KMC-39218,Fortis Hospital Cunningham Road,Hospital,Rx,Cardiology,9845123005,pranav.deshmukh@fortishealthcare.com,Bengaluru,Bengaluru_Central,12.9875,77.5964,CardioShield 10mg,Bengaluru_Cardiology_Conf_2026
+Dr. Divya Kamath,KMC-55109,Sakra World Hospital Bellandur,Hospital,Rx,Cardiology,9845123006,divya.kamath@sakraworld.com,Bengaluru,Bengaluru_East,12.9275,77.6805,CardioShield 10mg,Bengaluru_Cardiology_Conf_2026
+Dr. Nikhil Gowda,KMC-47192,Sri Jayadeva Institute of Cardiovascular Sciences,Hospital,Rx,Cardiology,9845123007,nikhil.gowda@jayadeva.gov.in,Bengaluru,Bengaluru_South,12.9182,77.5993,LipidStat 20mg,Bengaluru_Cardiology_Conf_2026
+Dr. Ananya Murthy,KMC-62944,Ramaiah Memorial Hospital,Hospital,Rx,Cardiology,9845123008,ananya.murthy@msrmh.com,Bengaluru,Bengaluru_Central,13.0285,77.5689,CardioShield 10mg,Bengaluru_Cardiology_Conf_2026
+Dr. Rohan Pai,KMC-53881,St. Johns Medical College Hospital,Hospital,Rx,Cardiology,9845123009,rohan.pai@stjohns.in,Bengaluru,Bengaluru_South,12.9296,77.6203,LipidStat 20mg,Bengaluru_Cardiology_Conf_2026
+Dr. Vidya Bhat,KMC-58403,Manipal Hospital Whitefield,Hospital,Rx,Cardiology,9845123010,vidya.bhat@manipal.org,Bengaluru,Bengaluru_East,12.9854,77.7285,CardioShield 10mg,Bengaluru_Cardiology_Conf_2026

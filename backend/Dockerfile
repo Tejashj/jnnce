@@ -1,0 +1,35 @@
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app
+
+WORKDIR /app
+
+# System dependencies for OpenCV, Tesseract OCR, XGBoost (libgomp1), and container healthcheck
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    tesseract-ocr \
+    libgomp1 \
+    libgl1 \
+    libglib2.0-0 \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY backend/requirements.txt /app/backend/requirements.txt
+RUN pip install --no-cache-dir --upgrade pip && \
+    pip install --no-cache-dir -r /app/backend/requirements.txt
+
+COPY backend /app/backend
+
+# Bake ML training artifacts into the image if not already present on disk
+RUN cd /app/backend && \
+    if [ ! -f ml/lead_scoring_model.joblib ]; then \
+        python ml/generate_dataset.py && python ml/train_models.py; \
+    fi
+
+EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD curl -f http://localhost:8000/health || exit 1
+
+CMD ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000"]

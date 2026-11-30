@@ -1,0 +1,15 @@
+{
+  "description": "Local opt-out / Do-Not-Contact suppression registry checked by discovery-agent.",
+  "suppressed_phones": [
+    "9845000000",
+    "9900099000"
+  ],
+  "suppressed_emails": [
+    "optout@examplehospital.in",
+    "dnc@retireddoctor.org"
+  ],
+  "suppressed_organizations": [
+    "OptOut Medical Centre",
+    "Do Not Contact Pharmacy"
+  ]
+}
