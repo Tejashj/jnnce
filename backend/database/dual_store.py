@@ -382,6 +382,8 @@ class DualStore:
         supabase_key: str | None = None,
         firebase_credentials_path: str | None = None,
         local_db_path: str | None = None,
+        firebase_project_id: str | None = None,
+        firebase_web_api_key: str | None = None,
     ) -> None:
         self.supabase_url = (supabase_url if supabase_url is not None else os.getenv("SUPABASE_URL", "")).strip()
         self.supabase_key = (
@@ -392,6 +394,17 @@ class DualStore:
             if firebase_credentials_path is not None
             else os.getenv("FIREBASE_CREDENTIALS_PATH", "")
         ).strip()
+        explicit_offline_firebase = firebase_credentials_path == "" and firebase_project_id is None
+        self.firebase_project_id = (
+            firebase_project_id
+            if firebase_project_id is not None
+            else ("" if explicit_offline_firebase else os.getenv("FIREBASE_PROJECT_ID", ""))
+        ).strip()
+        self.firebase_web_api_key = (
+            firebase_web_api_key
+            if firebase_web_api_key is not None
+            else ("" if explicit_offline_firebase else os.getenv("FIREBASE_WEB_API_KEY", ""))
+        ).strip()
 
         self.supabase: SupabaseClient | None = None
         self.is_supabase_live: bool = False
@@ -400,6 +413,8 @@ class DualStore:
         self.firebase_app: Any = None
         self.firestore_db: Any = None
         self.is_firebase_live: bool = False
+        self.is_firestore_live: bool = False
+        self.firebase_auth_mode: str = "local_fallback"
 
         # In-memory mirrors for local fallback / testing
         self._local_firestore: dict[str, dict[str, dict[str, Any]]] = {
@@ -483,25 +498,63 @@ class DualStore:
 
     def _init_firebase_store(self) -> None:
         cred_path = self._resolve_credentials_path(self.firebase_credentials_path)
-        if (
-            cred_path is not None
-            and firebase_admin is not None
-            and firebase_credentials is not None
-            and firebase_firestore is not None
-        ):
-            try:
-                if not firebase_admin._apps:
-                    cred = firebase_credentials.Certificate(str(cred_path))
-                    self.firebase_app = firebase_admin.initialize_app(cred)
-                else:
-                    self.firebase_app = firebase_admin.get_app()
-                self.firestore_db = firebase_firestore.client(app=self.firebase_app)
-                self.is_firebase_live = True
-                logger.info("[DualStore] Connected to Firebase Firestore")
-                return
-            except Exception as exc:
-                logger.warning("[DualStore] Firebase initialization failed (%s); falling back to local memory bus.", exc)
+        if firebase_admin is not None and firebase_firestore is not None:
+            if cred_path is not None and firebase_credentials is not None:
+                try:
+                    if not firebase_admin._apps:
+                        cred = firebase_credentials.Certificate(str(cred_path))
+                        opts = {"projectId": self.firebase_project_id} if self.firebase_project_id else None
+                        self.firebase_app = firebase_admin.initialize_app(cred, options=opts)
+                    else:
+                        self.firebase_app = firebase_admin.get_app()
+                    self.firestore_db = firebase_firestore.client(app=self.firebase_app)
+                    self.is_firebase_live = True
+                    self.is_firestore_live = True
+                    self.firebase_auth_mode = "service_account"
+                    logger.info("[DualStore] Connected to Firebase Firestore via service account")
+                    return
+                except Exception as exc:
+                    logger.warning(
+                        "[DualStore] Firebase service-account init failed (%s); checking keyless ADC/fallback.",
+                        exc,
+                    )
 
+            if self.firebase_project_id:
+                try:
+                    if not firebase_admin._apps:
+                        self.firebase_app = firebase_admin.initialize_app(
+                            options={"projectId": self.firebase_project_id}
+                        )
+                    else:
+                        existing_app = firebase_admin.get_app()
+                        if getattr(existing_app, "project_id", None) == self.firebase_project_id:
+                            self.firebase_app = existing_app
+                        else:
+                            app_name = f"pharmalead-{self.firebase_project_id}"
+                            try:
+                                self.firebase_app = firebase_admin.get_app(app_name)
+                            except ValueError:
+                                self.firebase_app = firebase_admin.initialize_app(
+                                    options={"projectId": self.firebase_project_id},
+                                    name=app_name,
+                                )
+                    self.firestore_db = firebase_firestore.client(app=self.firebase_app)
+                    self.is_firebase_live = True
+                    self.is_firestore_live = True
+                    self.firebase_auth_mode = "adc_keyless"
+                    logger.info(
+                        "[DualStore] Connected to Firebase Admin SDK (project=%s) via keyless ADC",
+                        self.firebase_project_id,
+                    )
+                    return
+                except Exception as exc:
+                    logger.warning(
+                        "[DualStore] Keyless Firebase ADC init failed (%s); falling back to local memory bus.",
+                        exc,
+                    )
+
+        if self.firebase_web_api_key:
+            self.firebase_auth_mode = "identity_toolkit_rest"
         logger.info("[DualStore] Running in local in-memory Firestore/FCM fallback mode")
 
     def close(self) -> None:
@@ -622,21 +675,48 @@ class DualStore:
     # ------------------------------------------------------------------
     # Firestore, Firebase Auth, & FCM helpers
     # ------------------------------------------------------------------
+    def _handle_firestore_rpc_error(self, op: str, exc: Exception) -> None:
+        err_text = str(exc)
+        if any(
+            token in err_text
+            for token in (
+                "SERVICE_DISABLED",
+                "PERMISSION_DENIED",
+                "Permission denied",
+                "insufficient permissions",
+                "has not been used in project",
+                "does not exist",
+            )
+        ):
+            self.is_firestore_live = False
+            logger.warning(
+                "[DualStore] Cloud Firestore unavailable during %s (%s); circuit-breaking Firestore bus to local memory mirror.",
+                op,
+                err_text.splitlines()[0][:240],
+            )
+            return
+        logger.warning("[DualStore] Firestore %s skipped (%s); kept in local memory mirror.", op, exc)
+
     def _mirror_to_firestore(self, collection: str, doc_id: str, payload: dict[str, Any]) -> None:
         doc_payload = {**payload, "synced_at": _utc_now_iso()}
-        if self.is_firebase_live and self.firestore_db is not None:
-            self.firestore_db.collection(collection).document(doc_id).set(doc_payload, merge=True)
-            return
-
         bucket = self._local_firestore.setdefault(collection, {})
         existing = bucket.get(doc_id, {})
         bucket[doc_id] = {**existing, **doc_payload}
 
+        if self.is_firebase_live and self.is_firestore_live and self.firestore_db is not None:
+            try:
+                self.firestore_db.collection(collection).document(doc_id).set(doc_payload, merge=True)
+            except Exception as exc:
+                self._handle_firestore_rpc_error(f"write {collection}/{doc_id}", exc)
+
     def get_live_collection(self, collection: str) -> dict[str, dict[str, Any]]:
         """Return all documents in a Firestore live collection (live or local fallback)."""
-        if self.is_firebase_live and self.firestore_db is not None:
-            docs = self.firestore_db.collection(collection).stream()
-            return {doc.id: doc.to_dict() for doc in docs}
+        if self.is_firebase_live and self.is_firestore_live and self.firestore_db is not None:
+            try:
+                docs = self.firestore_db.collection(collection).stream()
+                return {doc.id: doc.to_dict() for doc in docs}
+            except Exception as exc:
+                self._handle_firestore_rpc_error(f"read {collection}", exc)
         return dict(self._local_firestore.get(collection, {}))
 
     def verify_firebase_token(self, id_token: str) -> dict[str, Any]:
@@ -644,13 +724,14 @@ class DualStore:
         if not id_token or not id_token.strip():
             raise ValueError("Firebase ID token must not be empty.")
 
+        # Explicit dev fallback token format: "dev:<uid>:<email>"
+        parts = id_token.strip().split(":")
+        if len(parts) >= 3 and parts[0] == "dev":
+            return {"uid": parts[1], "email": parts[2], "mode": "local_fallback"}
+
         if self.is_firebase_live and firebase_auth is not None:
             return firebase_auth.verify_id_token(id_token, app=self.firebase_app)
 
-        # Local fallback: accept "dev:<uid>:<email>" or any non-empty test token
-        parts = id_token.split(":")
-        if len(parts) >= 3 and parts[0] == "dev":
-            return {"uid": parts[1], "email": parts[2], "mode": "local_fallback"}
         return {"uid": "local-dev-user", "email": "dev@pharmalead.local", "mode": "local_fallback"}
 
     def send_fcm_alert(
@@ -666,12 +747,15 @@ class DualStore:
 
         str_data = {str(k): str(v) for k, v in (data or {}).items()}
         if self.is_firebase_live and firebase_messaging is not None:
-            message = firebase_messaging.Message(
-                notification=firebase_messaging.Notification(title=title, body=body),
-                data=str_data,
-                token=fcm_token,
-            )
-            return firebase_messaging.send(message, app=self.firebase_app)
+            try:
+                message = firebase_messaging.Message(
+                    notification=firebase_messaging.Notification(title=title, body=body),
+                    data=str_data,
+                    token=fcm_token,
+                )
+                return firebase_messaging.send(message, app=self.firebase_app)
+            except Exception as exc:
+                logger.warning("[DualStore] FCM send failed (%s); queuing alert in local outbox.", exc)
 
         msg_id = f"local-fcm-{_new_uuid()}"
         self._local_fcm_outbox.append(

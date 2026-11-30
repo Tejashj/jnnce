@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import unittest
 from datetime import datetime, timedelta, timezone
+from unittest import mock
 
 from fastapi.testclient import TestClient
 
@@ -365,6 +366,138 @@ class TestEnterpriseFeatures(unittest.TestCase):
         skus = [r["prescribed_product_code"] for r in ped_rec["recommendations"]]
         self.assertNotIn("RX-CIPRO-ADULT", skus)
         self.assertGreaterEqual(ped_rec["filtered_unsafe_count"], 1)
+
+    def test_keyless_firebase_project_id_init_and_firestore_fallback(self) -> None:
+        mock_admin = mock.MagicMock()
+        mock_admin._apps = {}
+        mock_app = mock.MagicMock(project_id="jnnce-785af")
+        mock_admin.initialize_app.return_value = mock_app
+
+        mock_firestore_mod = mock.MagicMock()
+        mock_firestore_client = mock.MagicMock()
+        mock_firestore_client.collection.return_value.document.return_value.set.side_effect = PermissionError(
+            "403 Missing or insufficient permissions"
+        )
+        mock_firestore_client.collection.return_value.stream.side_effect = PermissionError(
+            "403 Missing or insufficient permissions"
+        )
+        mock_firestore_mod.client.return_value = mock_firestore_client
+
+        with (
+            mock.patch("backend.database.dual_store.firebase_admin", mock_admin),
+            mock.patch("backend.database.dual_store.firebase_firestore", mock_firestore_mod),
+        ):
+            keyless_store = DualStore(
+                supabase_url="",
+                supabase_key="",
+                firebase_credentials_path="",
+                local_db_path=":memory:",
+                firebase_project_id="jnnce-785af",
+                firebase_web_api_key="test-web-api-key",
+            )
+            try:
+                self.assertTrue(keyless_store.is_firebase_live)
+                self.assertTrue(keyless_store.is_firestore_live)
+                self.assertEqual(keyless_store.firebase_auth_mode, "adc_keyless")
+                mock_admin.initialize_app.assert_called_once_with(options={"projectId": "jnnce-785af"})
+
+                # Writing and reading should circuit-break cleanly to local memory mirror if Firestore RPC raises 403
+                keyless_store.upsert_tenant(
+                    {
+                        "id": "22222222-2222-4222-8222-222222222222",
+                        "name": "Keyless Demo Pharma",
+                        "slug": "org_keyless_demo",
+                    }
+                )
+                keyless_store.upsert_organization(
+                    {
+                        "org_id": "org_keyless_demo",
+                        "tenant_id": "22222222-2222-4222-8222-222222222222",
+                        "name": "Keyless Demo Pharma",
+                        "license_no": "DL-KA-2026-9090",
+                        "admin_email": "keyless@demo.in",
+                        "firebase_uid": "uid-keyless-demo",
+                        "org_code": "PL-KEYLES",
+                    }
+                )
+                self.assertFalse(keyless_store.is_firestore_live)
+                live_orgs = keyless_store.get_live_collection(DualStore.FIRESTORE_ORGANIZATIONS)
+                self.assertIn("org_keyless_demo", live_orgs)
+            finally:
+                keyless_store.close()
+
+    def test_identity_toolkit_rest_token_verification(self) -> None:
+        orig_project = self.store.firebase_project_id
+        orig_key = self.store.firebase_web_api_key
+        orig_mode = self.store.firebase_auth_mode
+        try:
+            self.store.firebase_project_id = "jnnce-785af"
+            self.store.firebase_web_api_key = "fake-web-api-key"
+            self.store.firebase_auth_mode = "identity_toolkit_rest"
+
+            health = self.client.get("/health").json()
+            self.assertEqual(health["firebase_project_id"], "jnnce-785af")
+            self.assertTrue(health["firebase_auth_rest_active"])
+
+            valid_resp = mock.MagicMock()
+            valid_resp.status_code = 200
+            valid_resp.headers = {"content-type": "application/json; charset=utf-8"}
+            valid_resp.json.return_value = {
+                "users": [
+                    {
+                        "localId": "uid-live-rest-01",
+                        "email": "liveadmin@jnncepharma.in",
+                        "emailVerified": True,
+                    }
+                ]
+            }
+
+            invalid_resp = mock.MagicMock()
+            invalid_resp.status_code = 400
+            invalid_resp.headers = {"content-type": "application/json"}
+            invalid_resp.json.return_value = {"error": {"code": 400, "message": "INVALID_ID_TOKEN"}}
+
+            with mock.patch("backend.main.httpx.post", side_effect=[valid_resp, valid_resp, invalid_resp]) as post_mock:
+                signup = self.client.post(
+                    "/api/auth/org-signup",
+                    json={
+                        "name": "JNNCE Live Pharma",
+                        "license_no": "DL-KA-2026-7788",
+                        "admin_email": "liveadmin@jnncepharma.in",
+                        "firebase_id_token": "eyJhbGciOiJSUzI1NiIsImtpZCI6InRlc3QifQ.payload.sig",
+                    },
+                )
+                self.assertEqual(signup.status_code, 200)
+                self.assertEqual(signup.json()["auth_mode"], "firebase_auth")
+                self.assertEqual(signup.json()["firebase_uid"], "uid-live-rest-01")
+                self.assertIn("key=fake-web-api-key", post_mock.call_args_list[0].args[0])
+
+                login_ok = self.client.post(
+                    "/api/auth/org-login",
+                    json={"firebase_id_token": "eyJhbGciOiJSUzI1NiIsImtpZCI6InRlc3QifQ.payload.sig"},
+                )
+                self.assertEqual(login_ok.status_code, 200)
+                self.assertEqual(login_ok.json()["auth_mode"], "firebase_auth")
+                self.assertEqual(login_ok.json()["firebase_uid"], "uid-live-rest-01")
+
+                login_bad = self.client.post(
+                    "/api/auth/org-login",
+                    json={"firebase_id_token": "invalid.jwt.token"},
+                )
+                self.assertEqual(login_bad.status_code, 401)
+                self.assertIn("INVALID_ID_TOKEN", login_bad.json()["detail"])
+
+                # "dev:" fallback token keeps working cleanly even when Identity Toolkit is configured
+                dev_login = self.client.post(
+                    "/api/auth/org-login",
+                    json={"firebase_id_token": "dev:uid-live-rest-01:liveadmin@jnncepharma.in"},
+                )
+                self.assertEqual(dev_login.status_code, 200)
+                self.assertEqual(dev_login.json()["auth_mode"], "firebase_fallback_auth")
+        finally:
+            self.store.firebase_project_id = orig_project
+            self.store.firebase_web_api_key = orig_key
+            self.store.firebase_auth_mode = orig_mode
 
 
 if __name__ == "__main__":

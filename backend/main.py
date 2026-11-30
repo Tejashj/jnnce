@@ -491,6 +491,74 @@ def _extract_ocr_fields(filename: str, content_bytes: bytes, text_hint: str | No
 # ----------------------------------------------------------------------------
 # API Endpoints
 # ----------------------------------------------------------------------------
+def _verify_firebase_token_via_identity_toolkit(id_token: str, web_api_key: str) -> dict[str, Any]:
+    """Verify a Firebase ID token via Google Identity Toolkit REST without a service account key."""
+    resp = httpx.post(
+        f"https://identitytoolkit.googleapis.com/v1/accounts:lookup?key={web_api_key}",
+        json={"idToken": id_token},
+        timeout=8.0,
+    )
+    is_json = resp.headers.get("content-type", "").startswith("application/json")
+    payload = resp.json() if is_json else {}
+    if resp.status_code == 200:
+        users = payload.get("users") or []
+        if users and users[0].get("localId"):
+            user = users[0]
+            return {
+                "uid": str(user["localId"]),
+                "email": str(user.get("email") or ""),
+                "email_verified": bool(user.get("emailVerified", False)),
+                "mode": "firebase_identity_toolkit_rest",
+            }
+        raise HTTPException(status_code=401, detail="Invalid Firebase ID token: account not found.")
+
+    err_msg = payload.get("error", {}).get("message") or f"HTTP {resp.status_code}"
+    raise HTTPException(status_code=401, detail=f"Invalid Firebase ID token: {err_msg}")
+
+
+def _verify_request_firebase_token(store: DualStore, id_token: str) -> tuple[dict[str, Any], str]:
+    """Verify Firebase ID token using dev fallback, Identity Toolkit REST, or Admin SDK ADC."""
+    token = (id_token or "").strip()
+    if not token:
+        raise HTTPException(status_code=401, detail="Firebase ID token must not be empty.")
+
+    parts = token.split(":")
+    if len(parts) >= 3 and parts[0] == "dev":
+        return store.verify_firebase_token(token), "firebase_fallback_auth"
+
+    web_api_key = (getattr(store, "firebase_web_api_key", "") or "").strip()
+    if web_api_key:
+        try:
+            claims = _verify_firebase_token_via_identity_toolkit(token, web_api_key)
+            return claims, "firebase_auth"
+        except HTTPException:
+            raise
+        except Exception as exc:
+            if store.is_firebase_live:
+                try:
+                    return store.verify_firebase_token(token), "firebase_auth"
+                except Exception as admin_exc:
+                    raise HTTPException(
+                        status_code=401,
+                        detail=f"Firebase token verification failed: {admin_exc}",
+                    ) from admin_exc
+            raise HTTPException(
+                status_code=401,
+                detail=f"Firebase token verification failed: {exc}",
+            ) from exc
+
+    if store.is_firebase_live:
+        try:
+            return store.verify_firebase_token(token), "firebase_auth"
+        except Exception as exc:
+            raise HTTPException(status_code=401, detail=f"Invalid Firebase ID token: {exc}") from exc
+
+    try:
+        return store.verify_firebase_token(token), "firebase_fallback_auth"
+    except ValueError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+
 @app.get("/health")
 def health_check() -> dict[str, Any]:
     from backend.worker import get_redis_connection
@@ -508,15 +576,26 @@ def health_check() -> dict[str, Any]:
     else:
         llm_provider = "grounded_monograph_templates"
 
+    firebase_project_id = (getattr(store, "firebase_project_id", "") or "").strip()
+    firebase_auth_rest_active = bool((getattr(store, "firebase_web_api_key", "") or "").strip())
+
     return {
         "status": "ok",
         "database_mode": "supabase_postgres" if store.is_supabase_live else "local_sqlite",
-        "realtime_bus": "firebase_firestore" if store.is_firebase_live else "local_memory_bus",
+        "realtime_bus": (
+            "firebase_firestore"
+            if getattr(store, "is_firestore_live", False)
+            else "local_memory_bus"
+        ),
         "llm_provider": llm_provider,
         "groq_active": groq_active,
         "gemini_active": gemini_active,
         "supabase_live": store.is_supabase_live,
         "firebase_live": store.is_firebase_live,
+        "firestore_live": getattr(store, "is_firestore_live", False),
+        "firebase_project_id": firebase_project_id,
+        "firebase_auth_rest_active": firebase_auth_rest_active,
+        "firebase_auth_mode": getattr(store, "firebase_auth_mode", "local_fallback"),
         "redis_connected": get_redis_connection() is not None,
     }
 
@@ -538,8 +617,9 @@ def org_signup(req: OrgSignupRequest) -> dict[str, Any]:
     org_code = f"PL-{uuid.uuid5(uuid.NAMESPACE_DNS, org_id).hex[:6].upper()}"
 
     firebase_uid = f"local-{uuid.uuid4().hex[:10]}"
+    auth_mode = "local_org_auth"
     if req.firebase_id_token:
-        claims = store.verify_firebase_token(req.firebase_id_token)
+        claims, auth_mode = _verify_request_firebase_token(store, req.firebase_id_token)
         firebase_uid = str(claims.get("uid") or firebase_uid)
 
     store.upsert_tenant({"id": tenant_id, "name": req.name.strip(), "slug": org_id})
@@ -597,6 +677,7 @@ def org_signup(req: OrgSignupRequest) -> dict[str, Any]:
 
     return {
         "authenticated": True,
+        "auth_mode": auth_mode,
         "org_id": org["org_id"],
         "tenant_id": org["tenant_id"],
         "org_name": org["name"],
@@ -617,8 +698,7 @@ def org_login(req: OrgLoginRequest) -> dict[str, Any]:
     auth_mode = "local_org_auth"
 
     if req.firebase_id_token:
-        claims = store.verify_firebase_token(req.firebase_id_token)
-        auth_mode = "firebase_auth" if store.is_firebase_live else "firebase_fallback_auth"
+        claims, auth_mode = _verify_request_firebase_token(store, req.firebase_id_token)
         uid = str(claims.get("uid") or "")
         claim_email = str(claims.get("email") or "").strip().lower()
         if uid:

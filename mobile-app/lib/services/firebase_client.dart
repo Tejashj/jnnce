@@ -2,11 +2,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 
-/// Safe Firebase Core / Auth / Firestore wrapper.
-///
-/// Automatically detects whether Firebase native/web config keys exist on this platform;
-/// when unconfigured or offline, methods safely return `null` so REST & SQLite fallbacks
-/// continue seamlessly without startup errors.
+import '../firebase_options.dart';
+
 class FirebaseClient {
   static bool _initialized = false;
 
@@ -16,7 +13,9 @@ class FirebaseClient {
     if (isReady) return true;
     try {
       if (Firebase.apps.isEmpty) {
-        await Firebase.initializeApp();
+        await Firebase.initializeApp(
+          options: DefaultFirebaseOptions.currentPlatform,
+        );
       }
       _initialized = Firebase.apps.isNotEmpty;
       return _initialized;

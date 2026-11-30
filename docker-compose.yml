@@ -25,6 +25,9 @@ services:
     environment:
       - REDIS_URL=redis://redis:6379/0
       - PYTHONPATH=/app
+      - GOOGLE_APPLICATION_CREDENTIALS=/root/.config/gcloud/application_default_credentials.json
+    volumes:
+      - ${APPDATA:-C:/Users/tejas/AppData/Roaming}/gcloud/application_default_credentials.json:/root/.config/gcloud/application_default_credentials.json:ro
     depends_on:
       redis:
         condition: service_healthy
@@ -34,7 +37,7 @@ services:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 15s
       timeout: 5s
-      start_period: 15s
+      start_period: 30s
       retries: 5
 
   worker:
@@ -50,6 +53,9 @@ services:
     environment:
       - REDIS_URL=redis://redis:6379/0
       - PYTHONPATH=/app
+      - GOOGLE_APPLICATION_CREDENTIALS=/root/.config/gcloud/application_default_credentials.json
+    volumes:
+      - ${APPDATA:-C:/Users/tejas/AppData/Roaming}/gcloud/application_default_credentials.json:/root/.config/gcloud/application_default_credentials.json:ro
     depends_on:
       redis:
         condition: service_healthy
@@ -88,9 +94,15 @@ services:
         "--loop-seconds",
         "300"
       ]
+    env_file:
+      - path: ./backend/.env
+        required: false
     environment:
       - PHARMALEAD_API_URL=http://backend:8000
       - DISCOVERY_INTERVAL_SEC=300
+      - GOOGLE_APPLICATION_CREDENTIALS=/root/.config/gcloud/application_default_credentials.json
+    volumes:
+      - ${APPDATA:-C:/Users/tejas/AppData/Roaming}/gcloud/application_default_credentials.json:/root/.config/gcloud/application_default_credentials.json:ro
     depends_on:
       backend:
         condition: service_healthy
