@@ -59,6 +59,7 @@ class OfflineDb {
 
   Future<void> cacheLeads(List<LeadItem> leads) async {
     if (kIsWeb) {
+      _webLeadCache.clear();
       for (final lead in leads) {
         _webLeadCache[lead.id] = lead;
       }
@@ -66,6 +67,8 @@ class OfflineDb {
     }
 
     final db = await database;
+    await db.delete('cached_leads');
+    if (leads.isEmpty) return;
     final batch = db.batch();
     final now = DateTime.now().toUtc().toIso8601String();
     for (final lead in leads) {
@@ -81,6 +84,15 @@ class OfflineDb {
       );
     }
     await batch.commit(noResult: true);
+  }
+
+  Future<void> clearCachedLeads() async {
+    if (kIsWeb) {
+      _webLeadCache.clear();
+      return;
+    }
+    final db = await database;
+    await db.delete('cached_leads');
   }
 
   Future<List<LeadItem>> getCachedLeads({String? trackType}) async {

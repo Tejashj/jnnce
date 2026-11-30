@@ -12,22 +12,22 @@ class ProductInventoryView extends ConsumerStatefulWidget {
 
 class _ProductInventoryViewState extends ConsumerState<ProductInventoryView> {
   // Product Safety Evaluator state
-  final TextEditingController _prodNameCtrl = TextEditingController(text: 'CardioCalm Plus');
-  final TextEditingController _skuCtrl = TextEditingController(text: 'RX-AML-10');
-  final TextEditingController _compCtrl = TextEditingController(text: 'Amlodipine Besilate 10mg');
+  final TextEditingController _prodNameCtrl = TextEditingController();
+  final TextEditingController _skuCtrl = TextEditingController();
+  final TextEditingController _compCtrl = TextEditingController();
   String _trackType = 'Rx';
   bool _rxRequired = true;
   final Set<String> _selectedAgeGroups = {'adult_18_64'};
   bool _evaluatingProduct = false;
 
   // Batch Stock & Shelf-Life state
-  final TextEditingController _batchSkuCtrl = TextEditingController(text: 'RX-CARD-10');
-  final TextEditingController _batchNoCtrl = TextEditingController(text: 'B-2026-NEW1');
-  final TextEditingController _qtyCtrl = TextEditingController(text: '180');
-  final TextEditingController _storageCtrl = TextEditingController(text: '2-8C Cold Chain');
-  final TextEditingController _burnCtrl = TextEditingController(text: '4.5');
-  final TextEditingController _mfgCtrl = TextEditingController(text: '2026-06-01');
-  final TextEditingController _expCtrl = TextEditingController(text: '2027-01-10');
+  final TextEditingController _batchSkuCtrl = TextEditingController();
+  final TextEditingController _batchNoCtrl = TextEditingController();
+  final TextEditingController _qtyCtrl = TextEditingController();
+  final TextEditingController _storageCtrl = TextEditingController();
+  final TextEditingController _burnCtrl = TextEditingController();
+  final TextEditingController _mfgCtrl = TextEditingController();
+  final TextEditingController _expCtrl = TextEditingController();
   bool _savingBatch = false;
   String? _batchFeedback;
 
@@ -55,6 +55,12 @@ class _ProductInventoryViewState extends ConsumerState<ProductInventoryView> {
   }
 
   Future<void> _submitProductRegistration() async {
+    if (_prodNameCtrl.text.trim().isEmpty || _compCtrl.text.trim().isEmpty) {
+      if (mounted) {
+        setState(() => _batchFeedback = 'Product name and active composition are required.');
+      }
+      return;
+    }
     setState(() => _evaluatingProduct = true);
     try {
       await ref.read(fieldAppProvider.notifier).registerMedicineProduct({
@@ -72,6 +78,16 @@ class _ProductInventoryViewState extends ConsumerState<ProductInventoryView> {
   }
 
   Future<void> _submitBatch() async {
+    if (_batchSkuCtrl.text.trim().isEmpty ||
+        _batchNoCtrl.text.trim().isEmpty ||
+        _mfgCtrl.text.trim().isEmpty ||
+        _expCtrl.text.trim().isEmpty) {
+      setState(() {
+        _batchFeedback =
+            'SKU code, batch number, manufactured date, and expiry date are required.';
+      });
+      return;
+    }
     setState(() {
       _savingBatch = true;
       _batchFeedback = null;
@@ -80,12 +96,13 @@ class _ProductInventoryViewState extends ConsumerState<ProductInventoryView> {
       final res = await ref.read(fieldAppProvider.notifier).addMedicineBatch({
         'product_code': _batchSkuCtrl.text.trim(),
         'batch_number': _batchNoCtrl.text.trim(),
-        'stock_quantity': int.tryParse(_qtyCtrl.text.trim()) ?? 100,
-        'storage_condition': _storageCtrl.text.trim(),
+        'stock_quantity': int.tryParse(_qtyCtrl.text.trim()) ?? 0,
+        'storage_condition':
+            _storageCtrl.text.trim().isEmpty ? 'Room Temp <25C' : _storageCtrl.text.trim(),
         'max_storage_days': 365,
         'manufactured_date': _mfgCtrl.text.trim(),
         'expiry_date': _expCtrl.text.trim(),
-        'daily_burn_rate': double.tryParse(_burnCtrl.text.trim()) ?? 2.0,
+        'daily_burn_rate': double.tryParse(_burnCtrl.text.trim()) ?? 0.0,
       });
       final b = (res['batch'] as Map?) ?? {};
       if (mounted) {

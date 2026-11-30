@@ -258,8 +258,9 @@ class TestPharmaLeadAPI(unittest.TestCase):
         self.assertEqual(stockout_resp.status_code, 200)
         self.assertGreaterEqual(stockout_resp.json()["boosted_leads_count"], 1)
 
-        # Telemetry, list endpoints, KOL graph, ML metrics, BI ask, Demo surge
+        # Telemetry, list endpoints, KOL graph, ML metrics, BI ask, batch ingest
         self.assertEqual(self.client.get("/api/dashboard/telemetry").status_code, 200)
+        self.assertEqual(self.client.get("/api/telemetry/kpis").status_code, 200)
         self.assertEqual(self.client.get("/api/reps").status_code, 200)
         self.assertEqual(self.client.get("/api/products").status_code, 200)
         self.assertEqual(self.client.get("/api/compliance/logs").status_code, 200)
@@ -275,9 +276,8 @@ class TestPharmaLeadAPI(unittest.TestCase):
         self.assertEqual(bi_resp.status_code, 200)
         self.assertIn("answer", bi_resp.json())
 
-        surge_resp = self.client.post("/api/demo/simulate-surge")
-        self.assertEqual(surge_resp.status_code, 200)
-        self.assertEqual(surge_resp.json()["injected"], 5)
+        # Demo surge endpoint has been retired in favor of real lead ingestion
+        self.assertEqual(self.client.post("/api/demo/simulate-surge").status_code, 404)
 
     def test_seed_idempotency_and_live_telemetry_updates(self) -> None:
         # Running seed_database twice on the same store must not duplicate rows
@@ -293,13 +293,30 @@ class TestPharmaLeadAPI(unittest.TestCase):
         self.assertEqual(len(self.store._select_rows("sample_and_scheme_ledger", {"tenant_id": DEFAULT_TENANT_ID})), before_ledger)
         self.assertEqual(len(self.store._select_rows("compliance_logs", {"tenant_id": DEFAULT_TENANT_ID})), before_comp)
 
-        # Verify key demo endpoints return HTTP 200 and update telemetry immediately
-        t0 = self.client.get("/api/dashboard/telemetry").json()
+        # Verify batch ingestion updates live telemetry immediately
+        t0 = self.client.get("/api/telemetry/kpis").json()
 
-        surge_resp = self.client.post("/api/demo/simulate-surge")
-        self.assertEqual(surge_resp.status_code, 200)
-        t1 = self.client.get("/api/dashboard/telemetry").json()
-        self.assertEqual(t1["total_leads"], t0["total_leads"] + 5)
+        batch_resp = self.client.post(
+            "/api/leads/ingest-batch",
+            json={
+                "leads": [
+                    {
+                        "full_name": "Dr. Telemetry Check 1",
+                        "organization_type": "Hospital",
+                        "track_type": "Rx",
+                        "specialty": "Cardiology",
+                    },
+                    {
+                        "full_name": "Telemetry Pharmacy Check 2",
+                        "organization_type": "Pharmacy",
+                        "track_type": "OTC",
+                    },
+                ]
+            },
+        )
+        self.assertEqual(batch_resp.status_code, 200)
+        t1 = self.client.get("/api/telemetry/kpis").json()
+        self.assertEqual(t1["total_leads"], t0["total_leads"] + 2)
 
         comp_resp = self.client.post(
             "/api/compliance/red-team-test",

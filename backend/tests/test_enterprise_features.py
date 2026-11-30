@@ -52,7 +52,41 @@ class TestEnterpriseFeatures(unittest.TestCase):
         org_a = data_a["org_id"]
         self.assertTrue(data_a["authenticated"])
         self.assertEqual(data_a["firebase_uid"], "uid-alpha-01")
-        self.assertEqual(data_a["initial_reps_created"], 2)
+        self.assertEqual(data_a["initial_reps_created"], 0)
+
+        # Fresh organization must start completely clean (empty collections & zeroed KPIs)
+        self.assertEqual(self.client.get("/api/reps", headers={"X-Org-ID": org_a}).json()["reps"], [])
+        self.assertEqual(self.client.get("/api/leads", headers={"X-Org-ID": org_a}).json()["leads"], [])
+        self.assertEqual(self.client.get("/api/products", headers={"X-Org-ID": org_a}).json()["products"], [])
+        self.assertEqual(self.client.get("/api/inventory/status", headers={"X-Org-ID": org_a}).json()["batches"], [])
+        self.assertEqual(self.client.get("/api/clinical/cases", headers={"X-Org-ID": org_a}).json()["cases"], [])
+        self.assertEqual(self.client.get("/api/compliance/logs", headers={"X-Org-ID": org_a}).json()["logs"], [])
+        empty_kpis = self.client.get("/api/telemetry/kpis", headers={"X-Org-ID": org_a}).json()
+        self.assertEqual(empty_kpis["total_leads"], 0)
+        self.assertEqual(empty_kpis["total_reps"], 0)
+        self.assertEqual(empty_kpis["avg_assignment_speed_sec"], 0.0)
+        self.assertEqual(empty_kpis["revenue_funnel"], [])
+
+        # Onboard a real Rx sales rep into org_a via POST /api/reps
+        rep_resp = self.client.post(
+            "/api/reps",
+            headers={"X-Org-ID": org_a},
+            json={
+                "name": "Meera Nair",
+                "email": "meera.nair@alphabiopharma.in",
+                "phone": "9845112233",
+                "track": "MR_Rx",
+                "specialty": "Cardiology, General_Medicine",
+                "territory": "Mumbai_South",
+                "latitude": 19.0760,
+                "longitude": 72.8777,
+                "max_capacity": 40,
+            },
+        )
+        self.assertEqual(rep_resp.status_code, 200)
+        self.assertTrue(rep_resp.json()["created"])
+        self.assertEqual(rep_resp.json()["rep"]["phone"], "9845112233")
+        self.assertEqual(len(self.client.get("/api/reps", headers={"X-Org-ID": org_a}).json()["reps"]), 1)
 
         signup_b = self.client.post(
             "/api/auth/org-signup",
@@ -65,6 +99,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
         self.assertEqual(signup_b.status_code, 200)
         org_b = signup_b.json()["org_id"]
         self.assertNotEqual(org_a, org_b)
+        self.assertEqual(self.client.get("/api/reps", headers={"X-Org-ID": org_b}).json()["reps"], [])
 
         # Verify Firestore `organizations` mirror captured both orgs
         live_orgs = self.store.get_live_collection(DualStore.FIRESTORE_ORGANIZATIONS)
@@ -169,18 +204,28 @@ class TestEnterpriseFeatures(unittest.TestCase):
         self.assertEqual(comp_logs[0]["regulation_cited"], "CDSCO")
 
         # Attempting sample/scheme dispatch for Blocked_Unsafe product returns 422
+        otc_rep = self.client.post(
+            "/api/reps",
+            headers=headers,
+            json={
+                "name": "SafetyCheck OTC Rep",
+                "email": "otc.rep@safetycheck.in",
+                "track": "Trade_OTC",
+                "specialty": "OTC_Retail",
+                "territory": "Bengaluru_Central",
+            },
+        ).json()["rep"]
         lead = self.client.post(
             "/api/leads/ingest",
             headers=headers,
             json={"full_name": "City Chemist", "organization_type": "Pharmacy", "track_type": "OTC"},
         ).json()["lead"]
-        reps = self.client.get("/api/reps", headers=headers).json()["reps"]
         dispatch_resp = self.client.post(
             "/api/samples-schemes/dispatch",
             headers=headers,
             json={
                 "lead_id": lead["id"],
-                "rep_id": reps[0]["id"],
+                "rep_id": otc_rep["id"],
                 "product_id": unsafe_json["product"]["id"],
                 "entry_type": "OTC_Trade_Scheme",
                 "quantity_packs": 5,

@@ -68,11 +68,7 @@ ML_DIR = Path(__file__).resolve().parent / "ml"
 
 @asynccontextmanager
 async def lifespan(fastapi_app: FastAPI):
-    store = fastapi_app.state.store
-    if not store.is_supabase_live and len(store._select_rows("leads", {"tenant_id": DEFAULT_TENANT_ID})) == 0:
-        from backend.seed_db import seed_database
-
-        seed_database(store, lead_limit=80)
+    get_store()
     yield
 
 
@@ -96,26 +92,13 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Shared DualStore instance (can be overridden in tests via app.state.store)
-_default_store = DualStore()
-app.state.store = _default_store
-_default_store.upsert_tenant(
-    {"id": DEFAULT_TENANT_ID, "name": "Apex Pharma India", "slug": "apex-pharma-india"}
-)
-_default_store.upsert_organization(
-    {
-        "org_id": DEFAULT_ORG_ID,
-        "tenant_id": DEFAULT_TENANT_ID,
-        "name": "Apex Pharma India",
-        "license_no": "DL-KA-2024-0001",
-        "admin_email": "admin@apexpharma.in",
-        "firebase_uid": "firebase-apex-admin",
-        "org_code": "PL-APEX01",
-    }
-)
+# Lazily initialized DualStore instance (tests override app.state.store before calling endpoints)
+app.state.store = None
 
 
 def get_store() -> DualStore:
+    if getattr(app.state, "store", None) is None:
+        app.state.store = DualStore()
     return app.state.store
 
 
@@ -147,6 +130,14 @@ def _resolve_scope(
         return explicit_org, derived_tenant, True
 
     resolved_tenant = req_tenant_id or DEFAULT_TENANT_ID
+    if ensure_tenant and store._get_by_id("tenants", resolved_tenant) is None:
+        store.upsert_tenant(
+            {
+                "id": resolved_tenant,
+                "name": "Default Workspace",
+                "slug": f"workspace-{resolved_tenant[:8]}",
+            }
+        )
     return DEFAULT_ORG_ID, resolved_tenant, False
 
 
@@ -166,6 +157,20 @@ class OrgLoginRequest(BaseModel):
     org_id: str | None = None
     password: str | None = None
     firebase_id_token: str | None = None
+
+
+class SalesRepCreateRequest(BaseModel):
+    tenant_id: str = DEFAULT_TENANT_ID
+    org_id: str | None = None
+    name: str = Field(..., min_length=1)
+    email: str = Field(..., min_length=3)
+    phone: str | None = None
+    track: str = Field(..., pattern="^(MR_Rx|Trade_OTC)$")
+    specialty: str | list[str] = "General_Medicine"
+    territory: str = Field(..., min_length=1)
+    latitude: float | None = None
+    longitude: float | None = None
+    max_capacity: int = Field(50, gt=0)
 
 
 class ProductRegisterRequest(BaseModel):
@@ -470,20 +475,29 @@ def _extract_ocr_fields(filename: str, content_bytes: bytes, text_hint: str | No
         except Exception:
             pass
 
-    raw = text_hint or filename
-    phone_match = re.search(r"(\+91[\-\s]?)?\d{10}", raw)
-    email_match = re.search(r"[\w\.\-]+@[\w\.\-]+\.\w+", raw)
-    is_invoice = "invoice" in filename.lower() or "pharmacy" in raw.lower() or "gst" in raw.lower()
+    raw = (text_hint or "").strip()
+    search_text = raw or filename
+    phone_match = re.search(r"(\+91[\-\s]?)?\d{10}", search_text)
+    email_match = re.search(r"[\w\.\-]+@[\w\.\-]+\.\w+", search_text)
+    dr_match = re.search(r"(Dr\.?\s+[A-Za-z]+(?:\s+[A-Za-z]+){0,2})", search_text)
+    is_invoice = "invoice" in filename.lower() or "pharmacy" in search_text.lower() or "gst" in search_text.lower()
+
+    stem = re.sub(r"[_-]+", " ", Path(filename).stem).strip()
+    extracted_name = (
+        dr_match.group(1).strip()
+        if dr_match
+        else (raw.splitlines()[0][:60].strip() if raw else (stem or "Scanned Contact"))
+    )
 
     return {
-        "full_name": "City Health Pharmacy" if is_invoice else "Dr. Kavya Rao",
-        "organization_name": "City Health Pharmacy" if is_invoice else "Manipal Heart Clinic",
+        "full_name": extracted_name,
+        "organization_name": extracted_name if is_invoice else (raw[:80].strip() or "Independent Practice"),
         "organization_type": "Pharmacy" if is_invoice else "Clinic",
         "track_type": "OTC" if is_invoice else "Rx",
-        "specialty": "OTC_Retail" if is_invoice else "Cardiology",
-        "phone": phone_match.group(0) if phone_match else "9845012345",
+        "specialty": "OTC_Retail" if is_invoice else "General_Medicine",
+        "phone": phone_match.group(0) if phone_match else None,
         "email": email_match.group(0) if email_match else None,
-        "city_zone": "Bengaluru_Central",
+        "city_zone": "Unassigned",
         "source": "Invoice_OCR" if is_invoice else "Card_OCR",
     }
 
@@ -635,46 +649,6 @@ def org_signup(req: OrgSignupRequest) -> dict[str, Any]:
         }
     )
 
-    # Provision initial Rx & OTC territory workspace reps for the new organization
-    rx_rep_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"{org_id}-rx-rep"))
-    otc_rep_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"{org_id}-otc-rep"))
-    store.upsert_sales_rep(
-        {
-            "id": rx_rep_id,
-            "tenant_id": tenant_id,
-            "org_id": org_id,
-            "name": f"{req.name.strip()} Rx Lead",
-            "email": f"rx.lead.{org_id}@{email.split('@')[-1]}",
-            "role_type": "MR_Rx",
-            "specialty_tags": ["Cardiology", "General_Medicine", "Diabetology"],
-            "territory_zone": f"{req.city}_Central",
-            "lat": 12.9716,
-            "lng": 77.5946,
-            "max_capacity": 45,
-            "is_available": True,
-            "historical_win_rate": 0.48,
-            "sla_compliance_rate": 0.96,
-        }
-    )
-    store.upsert_sales_rep(
-        {
-            "id": otc_rep_id,
-            "tenant_id": tenant_id,
-            "org_id": org_id,
-            "name": f"{req.name.strip()} OTC Lead",
-            "email": f"otc.lead.{org_id}@{email.split('@')[-1]}",
-            "role_type": "Trade_OTC",
-            "specialty_tags": ["OTC_Retail", "Chemist_Chain"],
-            "territory_zone": f"{req.city}_Central",
-            "lat": 12.9716,
-            "lng": 77.5946,
-            "max_capacity": 60,
-            "is_available": True,
-            "historical_win_rate": 0.45,
-            "sla_compliance_rate": 0.95,
-        }
-    )
-
     return {
         "authenticated": True,
         "auth_mode": auth_mode,
@@ -687,7 +661,7 @@ def org_signup(req: OrgSignupRequest) -> dict[str, Any]:
         "firebase_uid": firebase_uid,
         "session_token": f"dev:{firebase_uid}:{email}:{org_id}",
         "organization": org,
-        "initial_reps_created": 2,
+        "initial_reps_created": 0,
     }
 
 
@@ -1083,6 +1057,52 @@ def report_stockout(
     )
 
 
+@app.post("/api/reps")
+def create_sales_rep(
+    req: SalesRepCreateRequest,
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    store = get_store()
+    org_id, tenant_id, _ = _resolve_scope(
+        store, x_org_id, req.tenant_id, req.org_id, ensure_tenant=True
+    )
+    email = req.email.strip().lower()
+    existing = store._select_rows("sales_reps", {"tenant_id": tenant_id, "email": email})
+    if existing:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Sales rep with email '{email}' is already registered in this workspace.",
+        )
+
+    if isinstance(req.specialty, list):
+        specialty_tags = [str(s).strip() for s in req.specialty if str(s).strip()]
+    else:
+        specialty_tags = [s.strip() for s in str(req.specialty).split(",") if s.strip()]
+    if not specialty_tags:
+        specialty_tags = ["OTC_Retail"] if req.track == "Trade_OTC" else ["General_Medicine"]
+
+    rep_payload = {
+        "id": str(uuid.uuid4()),
+        "tenant_id": tenant_id,
+        "org_id": org_id,
+        "name": req.name.strip(),
+        "email": email,
+        "phone": req.phone.strip() if req.phone else None,
+        "role_type": req.track,
+        "specialty_tags": specialty_tags,
+        "territory_zone": req.territory.strip(),
+        "lat": req.latitude,
+        "lng": req.longitude,
+        "active_lead_count": 0,
+        "max_capacity": req.max_capacity,
+        "is_available": True,
+        "historical_win_rate": 0.0,
+        "sla_compliance_rate": 1.0,
+    }
+    saved = store.upsert_sales_rep(rep_payload)
+    return {"created": True, "org_id": org_id, "rep": saved}
+
+
 @app.get("/api/reps")
 def list_reps(
     tenant_id: str = Query(DEFAULT_TENANT_ID),
@@ -1247,6 +1267,7 @@ def list_stockouts(
 
 
 @app.get("/api/dashboard/telemetry")
+@app.get("/api/telemetry/kpis")
 def dashboard_telemetry(
     tenant_id: str = Query(DEFAULT_TENANT_ID),
     org_id: str | None = Query(None),
@@ -1300,19 +1321,22 @@ def dashboard_telemetry(
     ]
 
     stage_order = ["Discovery_Meeting", "Sample_Or_Scheme_Eval", "Negotiation", "Closed_Won"]
-    funnel_map: dict[str, dict[str, Any]] = {
-        st: {"stage": st.replace("_", " "), "rx_value": 0.0, "otc_value": 0.0, "count": 0}
-        for st in stage_order
-    }
-    for opp in opps:
-        st = opp.get("stage", "Discovery_Meeting")
-        if st in funnel_map:
-            val = float(opp.get("estimated_value_inr", 0.0))
-            if lead_track_by_id.get(opp["lead_id"]) == "OTC":
-                funnel_map[st]["otc_value"] += val
-            else:
-                funnel_map[st]["rx_value"] += val
-            funnel_map[st]["count"] += 1
+    revenue_funnel: list[dict[str, Any]] = []
+    if opps:
+        funnel_map: dict[str, dict[str, Any]] = {
+            st: {"stage": st.replace("_", " "), "rx_value": 0.0, "otc_value": 0.0, "count": 0}
+            for st in stage_order
+        }
+        for opp in opps:
+            st = opp.get("stage", "Discovery_Meeting")
+            if st in funnel_map:
+                val = float(opp.get("estimated_value_inr", 0.0))
+                if lead_track_by_id.get(opp["lead_id"]) == "OTC":
+                    funnel_map[st]["otc_value"] += val
+                else:
+                    funnel_map[st]["rx_value"] += val
+                funnel_map[st]["count"] += 1
+        revenue_funnel = list(funnel_map.values())
 
     zone_map: dict[str, dict[str, Any]] = {}
     for l in leads:
@@ -1323,7 +1347,25 @@ def dashboard_telemetry(
             z["hot"] += 1
 
     qualified_or_opp = sum(1 for l in leads if l.get("status") == "Qualified")
-    conversion_rate_pct = round((qualified_or_opp / max(1, len(leads))) * 100.0, 1)
+    conversion_rate_pct = (
+        round((qualified_or_opp / len(leads)) * 100.0, 1) if leads else 0.0
+    )
+
+    assignment_durations: list[float] = []
+    for l in leads:
+        if l.get("assigned_rep_id") and l.get("created_at") and l.get("updated_at"):
+            try:
+                t_start = datetime.fromisoformat(str(l["created_at"]).replace("Z", "+00:00"))
+                t_end = datetime.fromisoformat(str(l["updated_at"]).replace("Z", "+00:00"))
+                delta = max(0.0, (t_end - t_start).total_seconds())
+                assignment_durations.append(delta)
+            except Exception:
+                pass
+    avg_assignment_speed_sec = (
+        round(sum(assignment_durations) / len(assignment_durations), 2)
+        if assignment_durations
+        else 0.0
+    )
 
     return {
         "total_leads": len(leads),
@@ -1331,7 +1373,7 @@ def dashboard_telemetry(
         "otc_leads": sum(1 for l in leads if l.get("track_type") == "OTC"),
         "hot_leads": sum(1 for l in leads if l.get("priority") == "Hot"),
         "conversion_rate_pct": conversion_rate_pct,
-        "avg_assignment_speed_sec": 1.4,
+        "avg_assignment_speed_sec": avg_assignment_speed_sec,
         "sla_breached_count": sum(1 for l in leads if l.get("sla_breached")),
         "active_reps": sum(1 for r in reps if r.get("is_available", True)),
         "total_reps": len(reps),
@@ -1343,7 +1385,7 @@ def dashboard_telemetry(
         "live_alerts_count": len(live_alerts),
         "live_alerts": list(live_alerts.values())[-10:],
         "source_attribution": source_attribution,
-        "revenue_funnel": list(funnel_map.values()),
+        "revenue_funnel": revenue_funnel,
         "territory_performance": list(zone_map.values()),
     }
 
@@ -1362,25 +1404,31 @@ def get_kol_network(
 
 
 @app.get("/api/ml/metrics")
-def get_ml_metrics(tenant_id: str = Query(DEFAULT_TENANT_ID)) -> dict[str, Any]:
+def get_ml_metrics(
+    tenant_id: str = Query(DEFAULT_TENANT_ID),
+    org_id: str | None = Query(None),
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
     store = get_store()
+    resolved_org, resolved_tenant, strict_org = _resolve_scope(store, x_org_id, tenant_id, org_id)
     meta_path = ML_DIR / "model_metadata.json"
     meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
 
-    leads = store._select_rows("leads", {"tenant_id": tenant_id})
+    lead_filter = {"org_id": resolved_org} if strict_org else {"tenant_id": resolved_tenant}
+    leads = store._select_rows("leads", lead_filter)
     recent_scores = [float(l.get("ml_score", 50.0)) for l in leads]
     drift = (
         detect_model_drift(recent_scores, meta.get("baseline_scores"))
         if recent_scores and meta.get("baseline_scores")
         else {"psi": 0.0, "drift_status": "Normal", "retraining_recommended": False}
     )
-    feedback_rows = store._select_rows("model_metrics", {"tenant_id": tenant_id})
+    feedback_rows = store._select_rows("model_metrics", {"tenant_id": resolved_tenant})
     pos_total = sum(int(r.get("feedback_positive", 0)) for r in feedback_rows)
     neg_total = sum(int(r.get("feedback_negative", 0)) for r in feedback_rows)
     return {
         "model_version": meta.get("model_version", "xgb-calibrated-v1.0.0"),
         "trained_at": meta.get("trained_at"),
-        "dataset_rows": meta.get("dataset_rows", 2500),
+        "dataset_rows": meta.get("dataset_rows", 0),
         "validation_metrics": meta.get("metrics", {}),
         "drift": drift,
         "feedback_positive": pos_total,
@@ -1390,19 +1438,23 @@ def get_ml_metrics(tenant_id: str = Query(DEFAULT_TENANT_ID)) -> dict[str, Any]:
 
 
 @app.post("/api/ml/feedback")
-def submit_ml_feedback(req: MLFeedbackRequest) -> dict[str, Any]:
+def submit_ml_feedback(
+    req: MLFeedbackRequest,
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
     store = get_store()
+    _, resolved_tenant, _ = _resolve_scope(store, x_org_id, req.tenant_id, ensure_tenant=True)
     meta_path = ML_DIR / "model_metadata.json"
     meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
     val = meta.get("metrics", {})
 
     saved = store.record_model_metrics(
         {
-            "tenant_id": req.tenant_id,
+            "tenant_id": resolved_tenant,
             "model_version": meta.get("model_version", "xgb-calibrated-v1.0.0"),
-            "precision_score": float(val.get("precision_score", 0.63)),
-            "recall_score": float(val.get("recall_score", 0.47)),
-            "f1_score": float(val.get("f1_score", 0.54)),
+            "precision_score": float(val.get("precision_score", 0.0)),
+            "recall_score": float(val.get("recall_score", 0.0)),
+            "f1_score": float(val.get("f1_score", 0.0)),
             "drift_psi": 0.0,
             "feedback_positive": 1 if req.is_positive else 0,
             "feedback_negative": 0 if req.is_positive else 1,
@@ -1412,8 +1464,13 @@ def submit_ml_feedback(req: MLFeedbackRequest) -> dict[str, Any]:
 
 
 @app.post("/api/bi/ask")
-def ask_bi(req: BIQuestionRequest) -> dict[str, Any]:
-    return answer_natural_language_bi(get_store(), req.tenant_id, req.question)
+def ask_bi(
+    req: BIQuestionRequest,
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    store = get_store()
+    _, resolved_tenant, _ = _resolve_scope(store, x_org_id, req.tenant_id)
+    return answer_natural_language_bi(store, resolved_tenant, req.question)
 
 
 @app.post("/api/copilot/briefing")
@@ -1426,102 +1483,3 @@ def copilot_briefing(req: CopilotBriefingRequest) -> dict[str, Any]:
     if req.mode == "otc_pitch":
         return generate_otc_trade_pitch(product, req.lead_name)
     return generate_objection_handling(product, req.objection, req.language)
-
-
-@app.post("/api/demo/simulate-surge")
-def simulate_surge(
-    tenant_id: str = Query(DEFAULT_TENANT_ID),
-    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
-) -> dict[str, Any]:
-    """Inject 5 multi-channel Rx + OTC leads live for product demonstrations."""
-    store = get_store()
-    org_id, resolved_tenant, strict_org = _resolve_scope(
-        store, x_org_id, tenant_id, ensure_tenant=True
-    )
-    surge_leads = [
-        LeadIngestRequest(
-            tenant_id=resolved_tenant,
-            full_name=f"Dr. Rajesh Kulkarni {uuid.uuid4().hex[:4]}",
-            organization_name="Manipal Hospital Bengaluru",
-            organization_type="Hospital",
-            track_type="Rx",
-            specialty="Cardiology",
-            city="Bengaluru",
-            city_zone="Bengaluru_Central",
-            lat=12.9592,
-            lng=77.6480,
-            product_interest="CardioShield 10mg",
-            source="Card_OCR",
-            hospital_tier="Tier_1",
-            is_dept_head=True,
-            requested_sample_or_scheme=True,
-            response_time_hours=0.8,
-        ),
-        LeadIngestRequest(
-            tenant_id=tenant_id,
-            full_name=f"Dr. Nandini Iyer {uuid.uuid4().hex[:4]}",
-            organization_name="Aster CMI Hospital",
-            organization_type="Hospital",
-            track_type="Rx",
-            specialty="Oncology",
-            city="Bengaluru",
-            city_zone="Bengaluru_East",
-            lat=13.0542,
-            lng=77.5917,
-            product_interest="OncoVax Targeted",
-            source="Medical_Directory",
-            hospital_tier="Tier_1",
-            kol_connected=True,
-            response_time_hours=1.2,
-        ),
-        LeadIngestRequest(
-            tenant_id=tenant_id,
-            full_name=f"MedPlus Wellness {uuid.uuid4().hex[:4]}",
-            organization_name="MedPlus Indiranagar",
-            organization_type="Pharmacy",
-            track_type="OTC",
-            specialty="OTC_Retail",
-            city="Bengaluru",
-            city_zone="Bengaluru_East",
-            lat=12.9784,
-            lng=77.6408,
-            product_interest="DermaRelief OTC Gel",
-            source="Invoice_OCR",
-            hospital_tier="Retail_Chain",
-            pharmacy_stockout_distance_km=0.9,
-        ),
-        LeadIngestRequest(
-            tenant_id=tenant_id,
-            full_name=f"Sri Sai Distributors {uuid.uuid4().hex[:4]}",
-            organization_name="Sri Sai Pharma Distributors",
-            organization_type="Distributor",
-            track_type="OTC",
-            specialty="OTC_Retail",
-            city="Mysuru",
-            city_zone="Mysuru_North",
-            lat=12.3150,
-            lng=76.6450,
-            product_interest="VitaBoost Syrup",
-            source="Field_Discovery",
-            hospital_tier="Retail_Chain",
-            requested_sample_or_scheme=True,
-        ),
-        LeadIngestRequest(
-            tenant_id=tenant_id,
-            full_name=f"Dr. Harsha Bhat {uuid.uuid4().hex[:4]}",
-            organization_name="KMC Hospital Mangaluru",
-            organization_type="Hospital",
-            track_type="Rx",
-            specialty="Diabetology",
-            city="Mangaluru",
-            city_zone="Mangaluru_Central",
-            lat=12.8719,
-            lng=74.8426,
-            product_interest="GlycoNorm XR",
-            source="Inbound_Portal",
-            hospital_tier="Tier_2",
-            response_time_hours=1.5,
-        ),
-    ]
-    results = [_ingest_single_lead(store, item, org_id=org_id, strict_org_filter=strict_org) for item in surge_leads]
-    return {"injected": len(results), "results": results}

@@ -2,11 +2,11 @@
 PharmaLead AI - Autonomous Healthcare & Retail Lead Discovery Agent.
 
 Accepts target `city`, `specialty`, and `track` (`Rx` or `OTC`), discovers candidate
-HCPs/hospitals/clinical trial sites/pharmacies from public web directories (DuckDuckGo
-Search + optional Groq/Gemini extraction) with a deterministic realistic demo fallback
-pool so live demos never fail due to rate limits or offline sandboxes.
+HCPs/hospitals/clinical trial sites/pharmacies strictly from live public web
+directories (DuckDuckGo Search + optional Groq/Gemini extraction) without inventing
+hardcoded or synthetic mock leads.
 
-Attaches mandatory Source Provenance URLs, UTC timestamps, and institutional trigger
+Attaches verified Source Provenance URLs, UTC timestamps, and institutional trigger
 signals, filters against `suppression_list.json`, and posts normalized JSON leads to
 `POST http://localhost:8000/api/leads/ingest-batch`.
 """
@@ -34,93 +34,6 @@ CITY_COORDS: dict[str, tuple[float, float]] = {
     "Mysuru": (12.2958, 76.6394),
     "Mangaluru": (12.9141, 74.8560),
     "Hubballi": (15.3647, 75.1240),
-}
-
-# Realistic public-directory fallback pool for rate-limit-proof live demos
-DETERMINISTIC_DIRECTORY_POOL: dict[str, list[dict[str, Any]]] = {
-    "Rx": [
-        {
-            "full_name": "Dr. Arvind Kulkarni",
-            "organization_name": "Manipal Hospital Comprehensive Care",
-            "organization_type": "Hospital",
-            "hospital_tier": "Tier_1",
-            "is_dept_head": True,
-            "trigger_signal": "New Oncology & Cardiac Wing Expansion (120 Beds)",
-            "source_provenance_url": "https://www.manipalhospitals.com/specialities/cardiology-oncology-expansion",
-            "phone": "9845123401",
-            "email": "arvind.kulkarni@manipal-directory.in",
-        },
-        {
-            "full_name": "Dr. Nandita Shenoy",
-            "organization_name": "Aster CMI Clinical Research Hub",
-            "organization_type": "Hospital",
-            "hospital_tier": "Tier_1",
-            "is_dept_head": False,
-            "kol_connected": True,
-            "trigger_signal": "CTRI Phase-III Clinical Trial Principal Investigator",
-            "source_provenance_url": "https://ctri.nic.in/Clinicaltrials/pmaindet2.php?EncHid=90412",
-            "phone": "9845123402",
-            "email": "nandita.shenoy@aster-research.in",
-        },
-        {
-            "full_name": "Dr. Suresh Hegde",
-            "organization_name": "Narayana Health Specialty OPD",
-            "organization_type": "Clinic",
-            "hospital_tier": "Tier_1",
-            "is_dept_head": False,
-            "kol_connected": True,
-            "trigger_signal": "New Specialty OPD & Diagnostic Satellite Inauguration",
-            "source_provenance_url": "https://www.narayanahealth.org/news/new-specialty-opd-launch",
-            "phone": "9845123403",
-            "email": "suresh.hegde@nh-opd.in",
-        },
-        {
-            "full_name": "Dr. OptOut Blocked",
-            "organization_name": "OptOut Medical Centre",
-            "organization_type": "Clinic",
-            "hospital_tier": "Independent",
-            "is_dept_head": False,
-            "trigger_signal": "Directory Listing",
-            "source_provenance_url": "https://www.nmc.org.in/information-desk/indian-medical-register/",
-            "phone": "9845000000",
-            "email": "optout@examplehospital.in",
-        },
-    ],
-    "OTC": [
-        {
-            "full_name": "MedPlus Flagship 24x7 Hub",
-            "organization_name": "MedPlus Wellness Retail Chain",
-            "organization_type": "Pharmacy",
-            "hospital_tier": "Retail_Chain",
-            "trigger_signal": "24/7 Pharmacy Chain Opening & OTC Shelf Expansion",
-            "source_provenance_url": "https://www.medplusmart.com/store-locator/new-24x7-flagship",
-            "gst_drug_license": "29AABCM1234F1Z5",
-            "phone": "9900223301",
-            "email": "procurement@medplus-hub.in",
-        },
-        {
-            "full_name": "Karnataka Pharma Stockists LLP",
-            "organization_name": "Karnataka Pharma Stockists LLP",
-            "organization_type": "Distributor",
-            "hospital_tier": "Retail_Chain",
-            "trigger_signal": "Regional Secondary Distribution Cold-Chain Expansion",
-            "source_provenance_url": "https://www.aiocd.net/stockist-directory/karnataka",
-            "gst_drug_license": "29AAACK8877G1Z2",
-            "phone": "9900223302",
-            "email": "orders@karnatakastockists.in",
-        },
-        {
-            "full_name": "Apollo Wellness Express",
-            "organization_name": "Apollo Pharmacy Express Format",
-            "organization_type": "Pharmacy",
-            "hospital_tier": "Retail_Chain",
-            "trigger_signal": "High-Footfall Metro & Hospital Gate Pharmacy Launch",
-            "source_provenance_url": "https://www.apollopharmacy.in/store-openings/express-launch",
-            "gst_drug_license": "29AAACA5521H1Z9",
-            "phone": "9900223303",
-            "email": "storeops@apollo-express.in",
-        },
-    ],
 }
 
 
@@ -240,7 +153,7 @@ class LeadDiscoveryAgent:
         suppression = load_suppression_list(self.suppression_path)
 
         raw_candidates: list[dict[str, Any]] = []
-        search_mode = "deterministic_fallback"
+        search_mode = "live_web_empty"
 
         if use_live_search:
             query = (
@@ -253,13 +166,6 @@ class LeadDiscoveryAgent:
             if extracted:
                 raw_candidates.extend(extracted)
                 search_mode = "live_web_llm"
-
-        # Always merge realistic fallback entries when live hits are insufficient/rate-limited
-        pool = DETERMINISTIC_DIRECTORY_POOL[norm_track]
-        for item in pool:
-            if len(raw_candidates) >= limit + 1:
-                break
-            raw_candidates.append(dict(item))
 
         lat_base, lng_base = CITY_COORDS.get(city, (12.9716, 77.5946))
         now_iso = datetime.now(timezone.utc).isoformat()
@@ -278,12 +184,13 @@ class LeadDiscoveryAgent:
                 )
                 continue
 
+            provenance = str(cand.get("source_provenance_url") or "").strip()
+            if not provenance.startswith(("http://", "https://")):
+                continue
+
             trigger = cand.get("trigger_signal") or (
                 f"New {norm_spec} Expansion" if norm_track == "Rx" else "24/7 Pharmacy Chain Opening"
             )
-            provenance = cand.get("source_provenance_url")
-            if not provenance:
-                provenance = f"https://directory.pharmalead.local/{norm_track.lower()}/{city.lower()}"
 
             lead_payload = {
                 "full_name": cand.get("full_name", f"Discovered Lead {idx + 1}"),
@@ -325,9 +232,15 @@ class LeadDiscoveryAgent:
         }
 
     def push_to_backend(self, leads: list[dict[str, Any]]) -> dict[str, Any]:
-        # Strip non-API auxiliary metadata keys cleanly or pass straight (Pydantic ignores extras)
+        if not leads:
+            return {"processed": 0, "results": []}
+        headers: dict[str, str] = {}
+        org_id = os.getenv("PHARMALEAD_ORG_ID", "").strip()
+        if org_id:
+            headers["X-Org-ID"] = org_id
         resp = httpx.post(
             f"{self.api_url}/api/leads/ingest-batch",
+            headers=headers,
             json={"leads": leads},
             timeout=15.0,
         )

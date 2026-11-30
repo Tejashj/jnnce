@@ -118,29 +118,14 @@ class ModelGovernanceView extends ConsumerWidget {
               Text(
                 notifier.supportsDirectoryWatch
                     ? 'Watching local folder: ${state.dropzoneDirPath}'
-                    : 'Mode: Cross-platform File Picker + Bundled Demo CSV Assets',
+                    : 'Mode: Cross-platform File Picker (Select CSV files)',
                 style: const TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
               ),
               const SizedBox(height: 12),
-              Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                children: [
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFFF59E0B),
-                      foregroundColor: Colors.black,
-                    ),
-                    onPressed: () => notifier.seedBundledSampleCsvs(),
-                    icon: const Icon(Icons.playlist_add_check),
-                    label: const Text('Seed Demo Dropzone CSVs'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () => _pickAndImportCsv(context, ref),
-                    icon: const Icon(Icons.upload_file),
-                    label: const Text('Pick CSV File'),
-                  ),
-                ],
+              FilledButton.icon(
+                onPressed: () => _pickAndImportCsv(context, ref),
+                icon: const Icon(Icons.upload_file),
+                label: const Text('Pick & Upload CSV File'),
               ),
 
               if (state.dropzoneLogs.isNotEmpty) ...[

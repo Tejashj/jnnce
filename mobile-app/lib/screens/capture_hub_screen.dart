@@ -108,7 +108,7 @@ class _CaptureHubScreenState extends ConsumerState<CaptureHubScreen> {
             defaultTargetPlatform != TargetPlatform.macOS &&
             defaultTargetPlatform != TargetPlatform.windows)) {
       setState(() {
-        _feedbackMessage = 'Microphone unavailable here; select a Quick Demo Voice Preset below.';
+        _feedbackMessage = 'Microphone unavailable here; enter your visit debrief transcript below.';
       });
       return;
     }
@@ -125,7 +125,7 @@ class _CaptureHubScreenState extends ConsumerState<CaptureHubScreen> {
     try {
       final hasPermission = await _recorder.hasPermission();
       if (!hasPermission) {
-        setState(() => _feedbackMessage = 'Microphone permission denied — use a preset below.');
+        setState(() => _feedbackMessage = 'Microphone permission denied; enter debrief notes below.');
         return;
       }
       if (!kIsWeb) {
@@ -134,7 +134,7 @@ class _CaptureHubScreenState extends ConsumerState<CaptureHubScreen> {
         await _recorder.start(const RecordConfig(), path: outPath);
       } else {
         setState(() {
-          _feedbackMessage = 'Web mic recording guarded; use a Quick Demo Preset or type transcript.';
+          _feedbackMessage = 'Web mic recording unavailable; type visit transcript below.';
         });
         return;
       }
@@ -153,10 +153,7 @@ class _CaptureHubScreenState extends ConsumerState<CaptureHubScreen> {
           if (mounted) {
             setState(() {
               _isRecording = false;
-              if (_transcriptController.text.isEmpty) {
-                _transcriptController.text =
-                    'Met doctor in OPD; requested CardioShield clinical monograph and starter sample pack.';
-              }
+              _feedbackMessage = 'Audio captured; review or enter debrief notes before submitting.';
             });
           }
         } else if (mounted) {
@@ -164,7 +161,7 @@ class _CaptureHubScreenState extends ConsumerState<CaptureHubScreen> {
         }
       });
     } catch (e) {
-      setState(() => _feedbackMessage = 'Voice recorder unavailable on this host; use a preset below.');
+      setState(() => _feedbackMessage = 'Voice recorder unavailable on this host; enter debrief notes below.');
     }
   }
 
@@ -176,7 +173,7 @@ class _CaptureHubScreenState extends ConsumerState<CaptureHubScreen> {
       return;
     }
     if (_transcriptController.text.trim().isEmpty) {
-      setState(() => _feedbackMessage = 'Please record, pick a preset, or enter debrief notes.');
+      setState(() => _feedbackMessage = 'Please record or enter visit debrief notes.');
       return;
     }
     final msg = await ref.read(fieldAppProvider.notifier).submitOrQueueVoiceDebrief(
@@ -355,59 +352,6 @@ class _CaptureHubScreenState extends ConsumerState<CaptureHubScreen> {
                   Text(
                     'GPS: ${state.currentLat.toStringAsFixed(3)}, ${state.currentLng.toStringAsFixed(3)}',
                     style: const TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                'Quick Demo Voice Presets:',
-                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF94A3B8)),
-              ),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: [
-                  ActionChip(
-                    label: const Text('EN: OPD Monograph'),
-                    onPressed: () {
-                      setState(() {
-                        _selectedLang = 'en';
-                        _transcriptController.text =
-                            'Met doctor in OPD; requested CardioShield clinical monograph and 2 starter packs.';
-                      });
-                    },
-                  ),
-                  ActionChip(
-                    label: const Text('KN: Kannada Debrief'),
-                    onPressed: () {
-                      setState(() {
-                        _selectedLang = 'kn';
-                        _transcriptController.text =
-                            'ಡಾಕ್ಟರ್ ಅವರನ್ನು ಭೇಟಿಯಾದೆವು; CardioShield 10mg ಮಾಹಿತಿ ಮತ್ತು ಮಾದರಿ ಪ್ಯಾಕ್ ಕೇಳಿದ್ದಾರೆ.';
-                      });
-                    },
-                  ),
-                  ActionChip(
-                    label: const Text('HI: Hindi Debrief'),
-                    onPressed: () {
-                      setState(() {
-                        _selectedLang = 'hi';
-                        _transcriptController.text =
-                            'डॉक्टर से ओपीडी में मुलाकात हुई; उन्होंने क्लीनिकल मोनोग्राफ और 2 सैंपल पैक मांगे।';
-                      });
-                    },
-                  ),
-                  ActionChip(
-                    label: const Text('ADR Safety Alert Test'),
-                    backgroundColor: const Color(0xFF2B121B),
-                    onPressed: () {
-                      setState(() {
-                        _selectedLang = 'en';
-                        _transcriptController.text =
-                            'Doctor reported patient had severe rash and hospitalization post dose.';
-                      });
-                    },
                   ),
                 ],
               ),

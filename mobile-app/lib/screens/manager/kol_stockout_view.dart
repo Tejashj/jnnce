@@ -12,10 +12,9 @@ class KolStockoutView extends ConsumerStatefulWidget {
 }
 
 class _KolStockoutViewState extends ConsumerState<KolStockoutView> {
-  final TextEditingController _pharmacyCtrl =
-      TextEditingController(text: 'MedPlus Indiranagar Flagship');
-  final TextEditingController _skuCtrl = TextEditingController(text: 'RX-CARD-10');
-  final TextEditingController _zoneCtrl = TextEditingController(text: 'Bengaluru_Central');
+  final TextEditingController _pharmacyCtrl = TextEditingController();
+  final TextEditingController _skuCtrl = TextEditingController();
+  final TextEditingController _zoneCtrl = TextEditingController();
   String? _radarMessage;
 
   @override
@@ -27,12 +26,19 @@ class _KolStockoutViewState extends ConsumerState<KolStockoutView> {
   }
 
   Future<void> _triggerStockout() async {
+    if (_pharmacyCtrl.text.trim().isEmpty ||
+        _skuCtrl.text.trim().isEmpty ||
+        _zoneCtrl.text.trim().isEmpty) {
+      setState(() => _radarMessage = 'Pharmacy name, SKU code, and city zone are required.');
+      return;
+    }
+    final state = ref.read(fieldAppProvider);
     try {
       final res = await ref.read(apiClientProvider).reportStockout({
         'pharmacy_name': _pharmacyCtrl.text.trim(),
         'city_zone': _zoneCtrl.text.trim(),
-        'lat': 12.9716,
-        'lng': 77.5946,
+        'lat': state.currentLat,
+        'lng': state.currentLng,
         'sku_code': _skuCtrl.text.trim(),
         'shortage_level': 'Critical',
       });
@@ -85,6 +91,7 @@ class _KolStockoutViewState extends ConsumerState<KolStockoutView> {
                       controller: _pharmacyCtrl,
                       decoration: const InputDecoration(
                         labelText: 'Pharmacy Name',
+                        hintText: 'e.g. City Central Pharmacy',
                         isDense: true,
                         border: OutlineInputBorder(),
                       ),
@@ -96,6 +103,7 @@ class _KolStockoutViewState extends ConsumerState<KolStockoutView> {
                       controller: _skuCtrl,
                       decoration: const InputDecoration(
                         labelText: 'SKU Code',
+                        hintText: 'e.g. RX-AML-10',
                         isDense: true,
                         border: OutlineInputBorder(),
                       ),
@@ -107,6 +115,7 @@ class _KolStockoutViewState extends ConsumerState<KolStockoutView> {
                       controller: _zoneCtrl,
                       decoration: const InputDecoration(
                         labelText: 'City Zone',
+                        hintText: 'e.g. Bengaluru_Central',
                         isDense: true,
                         border: OutlineInputBorder(),
                       ),
@@ -154,7 +163,10 @@ class _KolStockoutViewState extends ConsumerState<KolStockoutView> {
               ),
               const SizedBox(height: 12),
               if (nodes.isEmpty)
-                const Text('No KOL network nodes loaded.', style: TextStyle(color: Color(0xFF94A3B8)))
+                const Text(
+                  'No KOL network nodes yet. Ingest Rx hospital leads to build the influence graph.',
+                  style: TextStyle(color: Color(0xFF94A3B8)),
+                )
               else
                 Wrap(
                   spacing: 10,

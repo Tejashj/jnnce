@@ -210,11 +210,21 @@ class _ActionDrawerScreenState extends ConsumerState<ActionDrawerScreen> {
       setState(() => _statusNote = 'Outreach Blocked: Digital consent not verified.');
       return;
     }
+    final orgName = ref.read(fieldAppProvider).activeOrgName;
+    final orgLabel = orgName.isNotEmpty ? orgName : 'our medical team';
+    if (isWhatsapp && (widget.lead.phone == null || widget.lead.phone!.trim().isEmpty)) {
+      setState(() => _statusNote = 'Cannot open WhatsApp: no phone number on lead record.');
+      return;
+    }
+    if (!isWhatsapp && (widget.lead.email == null || widget.lead.email!.trim().isEmpty)) {
+      setState(() => _statusNote = 'Cannot open Email: no email address on lead record.');
+      return;
+    }
     final Uri uri = isWhatsapp
         ? Uri.parse(
-            'https://wa.me/91${widget.lead.phone ?? '9845000000'}?text=${Uri.encodeComponent('Hello ${widget.lead.fullName}, sharing approved clinical monograph from Apex Pharma.')}')
+            'https://wa.me/91${widget.lead.phone!.trim()}?text=${Uri.encodeComponent('Hello ${widget.lead.fullName}, sharing approved clinical monograph from $orgLabel.')}')
         : Uri.parse(
-            'mailto:${widget.lead.email ?? 'info@clinic.in'}?subject=${Uri.encodeComponent('Approved Product Monograph')}&body=${Uri.encodeComponent('Dear ${widget.lead.fullName}, please find attached approved prescribing information.')}');
+            'mailto:${widget.lead.email!.trim()}?subject=${Uri.encodeComponent('Approved Product Monograph')}&body=${Uri.encodeComponent('Dear ${widget.lead.fullName}, please find attached approved prescribing information.')}');
 
     if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
       setState(() => _statusNote = 'Could not launch external app for ${uri.scheme}.');

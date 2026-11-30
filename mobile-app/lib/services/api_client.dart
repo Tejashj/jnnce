@@ -16,7 +16,7 @@ class PharmaApiClient {
   final Dio _dio;
   String _orgId;
 
-  PharmaApiClient({String? baseUrl, String orgId = 'org_default_pharma'})
+  PharmaApiClient({String? baseUrl, String orgId = ''})
       : _orgId = orgId,
         _dio = Dio(
           BaseOptions(
@@ -28,7 +28,11 @@ class PharmaApiClient {
     _dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) {
-          options.headers['X-Org-ID'] = _orgId;
+          if (_orgId.isNotEmpty) {
+            options.headers['X-Org-ID'] = _orgId;
+          } else {
+            options.headers.remove('X-Org-ID');
+          }
           handler.next(options);
         },
       ),
@@ -46,10 +50,11 @@ class PharmaApiClient {
   }
 
   void setOrgId(String newOrgId) {
-    final cleaned = newOrgId.trim();
-    if (cleaned.isNotEmpty) {
-      _orgId = cleaned;
-    }
+    _orgId = newOrgId.trim();
+  }
+
+  void clearOrgId() {
+    _orgId = '';
   }
 
   Future<Map<String, dynamic>> orgSignup({
@@ -111,7 +116,7 @@ class PharmaApiClient {
 
   Future<Map<String, dynamic>> fetchTelemetry({String? trackType}) async {
     final resp = await _dio.get(
-      '/api/dashboard/telemetry',
+      '/api/telemetry/kpis',
       queryParameters:
           trackType != null && trackType != 'All' ? {'track_type': trackType} : null,
     );
@@ -164,6 +169,11 @@ class PharmaApiClient {
     final resp = await _dio.get('/api/reps');
     final list = (resp.data['reps'] as List?) ?? [];
     return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
+  Future<Map<String, dynamic>> createRep(Map<String, dynamic> payload) async {
+    final resp = await _dio.post('/api/reps', data: payload);
+    return Map<String, dynamic>.from(resp.data as Map);
   }
 
   Future<Map<String, dynamic>> toggleRepAvailability(
@@ -260,11 +270,6 @@ class PharmaApiClient {
     return Map<String, dynamic>.from(resp.data as Map);
   }
 
-  Future<Map<String, dynamic>> simulateSurge() async {
-    final resp = await _dio.post('/api/demo/simulate-surge');
-    return Map<String, dynamic>.from(resp.data as Map);
-  }
-
   Future<Map<String, dynamic>> ingestBatchLeads(
     List<Map<String, dynamic>> leads,
   ) async {
@@ -348,10 +353,10 @@ class PharmaApiClient {
   Future<Map<String, dynamic>> fetchCopilotBriefing(
     String leadId, {
     String? productId,
-    String leadName = 'Dr. Sharma',
-    String specialty = 'Cardiology',
+    String leadName = 'HCP',
+    String specialty = 'General_Medicine',
     String mode = 'opd_flashcard',
-    String objection = 'Already prescribing competitor brand',
+    String objection = '',
     String language = 'en',
   }) async {
     String resolvedProductId = productId ?? '';

@@ -6,6 +6,7 @@ import importlib.util
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from fastapi.testclient import TestClient
 
@@ -40,22 +41,66 @@ class TestDiscoveryAgent(unittest.TestCase):
 
     def test_discover_rx_enforces_provenance_triggers_and_suppression(self) -> None:
         agent = discovery_agent.LeadDiscoveryAgent()
-        result = agent.discover(
+
+        # Without live results, agent must return zero synthetic leads and skip push
+        empty_res = agent.discover(
             city="Bengaluru",
             specialty="Oncology",
             track="Rx",
             limit=5,
             use_live_search=False,
         )
-        self.assertGreaterEqual(len(result["leads"]), 3)
-        self.assertGreaterEqual(len(result["suppressed_excluded"]), 1)
+        self.assertEqual(empty_res["leads"], [])
+        self.assertEqual(agent.push_to_backend(empty_res["leads"])["processed"], 0)
 
-        for lead in result["leads"]:
-            self.assertTrue(lead["source_provenance_url"].startswith("https://"))
-            self.assertTrue(lead["discovered_at"])
-            self.assertTrue(lead["trigger_signal"])
-            self.assertEqual(lead["track_type"], "Rx")
-            self.assertNotEqual(lead["organization_name"], "OptOut Medical Centre")
+        mocked_hits = [
+            {"title": "Manipal Expansion", "url": "https://www.manipalhospitals.com/oncology", "snippet": "..."},
+        ]
+        mocked_extracted = [
+            {
+                "full_name": "Dr. Arvind Kulkarni",
+                "organization_name": "Manipal Hospital Comprehensive Care",
+                "organization_type": "Hospital",
+                "trigger_signal": "New Oncology Wing Expansion",
+                "source_provenance_url": "https://www.manipalhospitals.com/oncology",
+            },
+            {
+                "full_name": "Dr. OptOut Blocked",
+                "organization_name": "OptOut Medical Centre",
+                "organization_type": "Clinic",
+                "trigger_signal": "Directory Listing",
+                "source_provenance_url": "https://www.nmc.org.in/",
+                "phone": "9845000000",
+                "email": "optout@examplehospital.in",
+            },
+            {
+                "full_name": "Dr. Missing Provenance",
+                "organization_name": "Unverified Clinic",
+                "organization_type": "Clinic",
+                "trigger_signal": "OPD",
+                "source_provenance_url": "",
+            },
+        ]
+
+        with (
+            mock.patch.object(discovery_agent, "search_duckduckgo_public", return_value=mocked_hits),
+            mock.patch.object(discovery_agent, "_extract_leads_with_llm", return_value=mocked_extracted),
+        ):
+            result = agent.discover(
+                city="Bengaluru",
+                specialty="Oncology",
+                track="Rx",
+                limit=5,
+                use_live_search=True,
+            )
+
+        self.assertEqual(len(result["leads"]), 1)
+        self.assertEqual(len(result["suppressed_excluded"]), 1)
+        lead = result["leads"][0]
+        self.assertTrue(lead["source_provenance_url"].startswith("https://"))
+        self.assertTrue(lead["discovered_at"])
+        self.assertTrue(lead["trigger_signal"])
+        self.assertEqual(lead["track_type"], "Rx")
 
         # Verify normalized JSON posts cleanly into FastAPI /api/leads/ingest-batch
         resp = self.client.post("/api/leads/ingest-batch", json={"leads": result["leads"]})
@@ -64,14 +109,28 @@ class TestDiscoveryAgent(unittest.TestCase):
 
     def test_discover_otc_leads(self) -> None:
         agent = discovery_agent.LeadDiscoveryAgent()
-        result = agent.discover(
-            city="Mysuru",
-            specialty="OTC_Retail",
-            track="OTC",
-            limit=3,
-            use_live_search=False,
-        )
-        self.assertEqual(len(result["leads"]), 3)
+        mocked_hits = [{"title": "Mysuru Pharmacy", "url": "https://www.medplusmart.com/mysuru", "snippet": "..."}]
+        mocked_extracted = [
+            {
+                "full_name": "MedPlus Mysuru Central",
+                "organization_name": "MedPlus Pharmacy Chain",
+                "organization_type": "Pharmacy",
+                "trigger_signal": "24/7 Pharmacy Chain Opening",
+                "source_provenance_url": "https://www.medplusmart.com/mysuru",
+            }
+        ]
+        with (
+            mock.patch.object(discovery_agent, "search_duckduckgo_public", return_value=mocked_hits),
+            mock.patch.object(discovery_agent, "_extract_leads_with_llm", return_value=mocked_extracted),
+        ):
+            result = agent.discover(
+                city="Mysuru",
+                specialty="OTC_Retail",
+                track="OTC",
+                limit=3,
+                use_live_search=True,
+            )
+        self.assertEqual(len(result["leads"]), 1)
         for lead in result["leads"]:
             self.assertEqual(lead["track_type"], "OTC")
             self.assertEqual(lead["city"], "Mysuru")

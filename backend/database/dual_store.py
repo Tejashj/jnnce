@@ -87,6 +87,7 @@ CREATE TABLE IF NOT EXISTS sales_reps (
     org_id TEXT NOT NULL DEFAULT 'org_default_pharma',
     name TEXT NOT NULL,
     email TEXT NOT NULL,
+    phone TEXT,
     role_type TEXT NOT NULL CHECK (role_type IN ('MR_Rx', 'Trade_OTC')),
     specialty_tags TEXT NOT NULL DEFAULT '[]',
     territory_zone TEXT NOT NULL,
@@ -375,6 +376,7 @@ class DualStore:
     FIRESTORE_LIVE_ALERTS = "live_alerts"
     FIRESTORE_REP_ASSIGNMENTS = "rep_assignments"
     FIRESTORE_ORGANIZATIONS = "organizations"
+    FIRESTORE_SALES_REPS = "sales_reps"
 
     def __init__(
         self,
@@ -422,6 +424,7 @@ class DualStore:
             self.FIRESTORE_LIVE_ALERTS: {},
             self.FIRESTORE_REP_ASSIGNMENTS: {},
             self.FIRESTORE_ORGANIZATIONS: {},
+            self.FIRESTORE_SALES_REPS: {},
         }
         self._local_fcm_outbox: list[dict[str, Any]] = []
 
@@ -457,7 +460,10 @@ class DualStore:
         """Idempotently add new multi-tenant / safety columns to existing SQLite DB files."""
         assert self._sqlite_conn is not None
         alter_columns: dict[str, list[tuple[str, str]]] = {
-            "sales_reps": [("org_id", "TEXT NOT NULL DEFAULT 'org_default_pharma'")],
+            "sales_reps": [
+                ("org_id", "TEXT NOT NULL DEFAULT 'org_default_pharma'"),
+                ("phone", "TEXT"),
+            ],
             "leads": [("org_id", "TEXT NOT NULL DEFAULT 'org_default_pharma'")],
             "compliance_logs": [("org_id", "TEXT NOT NULL DEFAULT 'org_default_pharma'")],
             "product_catalog": [
@@ -813,7 +819,28 @@ class DualStore:
         payload.setdefault("org_id", "org_default_pharma")
         payload.setdefault("created_at", now)
         payload["updated_at"] = now
-        return self._upsert_row("sales_reps", payload)
+        saved = self._upsert_row("sales_reps", payload)
+        self._mirror_to_firestore(
+            self.FIRESTORE_SALES_REPS,
+            saved["id"],
+            {
+                "rep_id": saved["id"],
+                "tenant_id": saved["tenant_id"],
+                "org_id": saved.get("org_id", "org_default_pharma"),
+                "name": saved["name"],
+                "email": saved["email"],
+                "phone": saved.get("phone"),
+                "role_type": saved["role_type"],
+                "specialty_tags": saved.get("specialty_tags", []),
+                "territory_zone": saved.get("territory_zone"),
+                "lat": saved.get("lat"),
+                "lng": saved.get("lng"),
+                "max_capacity": saved.get("max_capacity", 50),
+                "is_available": bool(saved.get("is_available", True)),
+                "created_at": saved.get("created_at", now),
+            },
+        )
+        return saved
 
     def upsert_product(self, product_data: dict[str, Any]) -> dict[str, Any]:
         now = _utc_now_iso()

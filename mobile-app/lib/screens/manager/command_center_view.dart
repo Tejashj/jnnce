@@ -33,19 +33,6 @@ class _CommandCenterViewState extends ConsumerState<CommandCenterView> {
     }
   }
 
-  Future<void> _simulateSurge() async {
-    try {
-      final res = await ref.read(apiClientProvider).simulateSurge();
-      await ref.read(fieldAppProvider.notifier).refreshData();
-      setState(
-        () => _bannerMsg =
-            'Simulated Conference Surge: ${res['injected'] ?? 5} Rx & OTC leads injected.',
-      );
-    } catch (e) {
-      setState(() => _bannerMsg = 'Surge failed: $e');
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(fieldAppProvider);
@@ -53,6 +40,7 @@ class _CommandCenterViewState extends ConsumerState<CommandCenterView> {
     final sourceAttr = (t['source_attribution'] as List?) ?? [];
     final funnel = (t['revenue_funnel'] as List?) ?? [];
     final territories = (t['territory_performance'] as List?) ?? [];
+    final avgSpeed = (t['avg_assignment_speed_sec'] as num?)?.toDouble() ?? 0.0;
 
     return RefreshIndicator(
       color: const Color(0xFF14B8A6),
@@ -60,7 +48,7 @@ class _CommandCenterViewState extends ConsumerState<CommandCenterView> {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          // Top Controls: Track Toggle + BI Query + Simulate Surge
+          // Top Controls: Track Toggle + BI Query
           Wrap(
             spacing: 12,
             runSpacing: 12,
@@ -92,15 +80,6 @@ class _CommandCenterViewState extends ConsumerState<CommandCenterView> {
                     ),
                   ),
                 ),
-              ),
-              FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFFF59E0B),
-                  foregroundColor: Colors.black,
-                ),
-                onPressed: _simulateSurge,
-                icon: const Icon(Icons.bolt),
-                label: const Text('Simulate Conference Surge'),
               ),
             ],
           ),
@@ -165,7 +144,7 @@ class _CommandCenterViewState extends ConsumerState<CommandCenterView> {
               ),
               _kpiCard(
                 'Avg Assignment Speed',
-                '<${t['avg_assignment_speed_sec'] ?? 1.4}s',
+                avgSpeed > 0 ? '<${avgSpeed.toStringAsFixed(1)}s' : '0s',
                 'Multi-constraint solver',
                 const Color(0xFF38BDF8),
               ),
@@ -327,6 +306,12 @@ class _CommandCenterViewState extends ConsumerState<CommandCenterView> {
     Color? secondaryColor,
   }) {
     final safeItems = items.take(6).toList();
+    final hasNonZero = safeItems.any((raw) {
+      final row = raw as Map;
+      final v1 = (row[valueKey] as num?)?.toDouble() ?? 0.0;
+      final v2 = secondaryKey != null ? ((row[secondaryKey] as num?)?.toDouble() ?? 0.0) : 0.0;
+      return v1 > 0 || v2 > 0;
+    });
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -344,9 +329,12 @@ class _CommandCenterViewState extends ConsumerState<CommandCenterView> {
           const SizedBox(height: 14),
           SizedBox(
             height: 210,
-            child: safeItems.isEmpty
+            child: (safeItems.isEmpty || !hasNonZero)
                 ? const Center(
-                    child: Text('Waiting for telemetry...', style: TextStyle(color: Color(0xFF64748B))),
+                    child: Text(
+                      'No telemetry data yet. Ingest real leads to populate charts.',
+                      style: TextStyle(color: Color(0xFF64748B)),
+                    ),
                   )
                 : BarChart(
                     BarChartData(

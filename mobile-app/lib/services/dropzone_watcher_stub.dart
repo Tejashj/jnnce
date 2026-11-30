@@ -1,21 +1,15 @@
 typedef DropzoneFileCallback = void Function(String fileName, String content);
 
 class PlatformDropzoneWatcher {
-  String get defaultDropzonePath => 'Browser File Picker / Bundled Demo CSVs';
+  String get defaultDropzonePath => 'Browser File Picker';
   bool get supportsDirectoryWatch => false;
 
   Future<void> startWatching(
     String folderPath,
     DropzoneFileCallback onCsvDropped,
   ) async {
-    // Web uses file_picker & bundled CSV assets.
+    // Web uses browser file_picker for CSV ingestion.
   }
-
-  Future<void> copySampleToDropzone(
-    String folderPath,
-    String fileName,
-    String content,
-  ) async {}
 
   void dispose() {}
 }

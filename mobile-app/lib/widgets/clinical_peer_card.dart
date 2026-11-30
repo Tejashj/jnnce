@@ -9,8 +9,8 @@ class ClinicalPeerCard extends ConsumerStatefulWidget {
 
   const ClinicalPeerCard({
     super.key,
-    this.initialHospital = 'Manipal Hospital',
-    this.initialSpecialty = 'Cardiology',
+    this.initialHospital = '',
+    this.initialSpecialty = '',
   });
 
   @override
@@ -20,9 +20,7 @@ class ClinicalPeerCard extends ConsumerStatefulWidget {
 class _ClinicalPeerCardState extends ConsumerState<ClinicalPeerCard> {
   late final TextEditingController _hospitalCtrl;
   late final TextEditingController _specialtyCtrl;
-  final TextEditingController _caseCtrl = TextEditingController(
-    text: 'Elderly hypertensive patient with refractory angina and mild CKD failing standard beta-blocker.',
-  );
+  final TextEditingController _caseCtrl = TextEditingController();
   String _ageGroup = 'geriatric_65_plus';
   bool _loading = false;
   String? _statusMsg;

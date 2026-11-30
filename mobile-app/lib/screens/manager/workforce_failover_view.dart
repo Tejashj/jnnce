@@ -29,6 +29,201 @@ class _WorkforceFailoverViewState extends ConsumerState<WorkforceFailoverView> {
     }
   }
 
+  Future<void> _showAddRepDialog() async {
+    final nameCtrl = TextEditingController();
+    final emailCtrl = TextEditingController();
+    final phoneCtrl = TextEditingController();
+    final specialtyCtrl = TextEditingController();
+    final territoryCtrl = TextEditingController();
+    final latCtrl = TextEditingController();
+    final lngCtrl = TextEditingController();
+    final capCtrl = TextEditingController(text: '50');
+    String selectedTrack = 'MR_Rx';
+    String? dialogError;
+    bool saving = false;
+
+    final createdName = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Add Sales Rep'),
+          content: SingleChildScrollView(
+            child: SizedBox(
+              width: 380,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Full Name *',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: emailCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Work Email *',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: phoneCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Phone',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedTrack,
+                    decoration: const InputDecoration(
+                      labelText: 'Field Track *',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'MR_Rx', child: Text('MR_Rx (Clinical Rep)')),
+                      DropdownMenuItem(value: 'Trade_OTC', child: Text('Trade_OTC (Retail Trade)')),
+                    ],
+                    onChanged: (val) => setDialogState(() => selectedTrack = val ?? 'MR_Rx'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: specialtyCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Specialty (comma-separated)',
+                      hintText: 'e.g. Cardiology, General_Medicine',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: territoryCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Territory Zone *',
+                      hintText: 'e.g. Bengaluru_Central',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: latCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+                          decoration: const InputDecoration(
+                            labelText: 'Latitude',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: lngCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+                          decoration: const InputDecoration(
+                            labelText: 'Longitude',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: capCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Max Lead Capacity',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  if (dialogError != null) ...[
+                    const SizedBox(height: 10),
+                    Text(dialogError!, style: const TextStyle(color: Color(0xFFFB7185), fontSize: 12)),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final name = nameCtrl.text.trim();
+                      final email = emailCtrl.text.trim();
+                      final territory = territoryCtrl.text.trim();
+                      if (name.isEmpty || email.isEmpty || territory.isEmpty) {
+                        setDialogState(() => dialogError = 'Name, email, and territory are required.');
+                        return;
+                      }
+                      setDialogState(() {
+                        saving = true;
+                        dialogError = null;
+                      });
+                      try {
+                        await ref.read(fieldAppProvider.notifier).createSalesRep({
+                          'name': name,
+                          'email': email,
+                          if (phoneCtrl.text.trim().isNotEmpty) 'phone': phoneCtrl.text.trim(),
+                          'track': selectedTrack,
+                          'specialty': specialtyCtrl.text.trim().isNotEmpty
+                              ? specialtyCtrl.text.trim()
+                              : (selectedTrack == 'Trade_OTC' ? 'OTC_Retail' : 'General_Medicine'),
+                          'territory': territory,
+                          if (double.tryParse(latCtrl.text.trim()) != null)
+                            'latitude': double.parse(latCtrl.text.trim()),
+                          if (double.tryParse(lngCtrl.text.trim()) != null)
+                            'longitude': double.parse(lngCtrl.text.trim()),
+                          'max_capacity': int.tryParse(capCtrl.text.trim()) ?? 50,
+                        });
+                        if (ctx.mounted) Navigator.of(ctx).pop(name);
+                      } catch (e) {
+                        setDialogState(() {
+                          saving = false;
+                          dialogError = 'Failed to add rep: $e';
+                        });
+                      }
+                    },
+              child: Text(saving ? 'Saving...' : 'Onboard Rep'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    nameCtrl.dispose();
+    emailCtrl.dispose();
+    phoneCtrl.dispose();
+    specialtyCtrl.dispose();
+    territoryCtrl.dispose();
+    latCtrl.dispose();
+    lngCtrl.dispose();
+    capCtrl.dispose();
+
+    if (createdName != null && mounted) {
+      setState(() => _failoverBanner = 'Onboarded sales rep "$createdName".');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final reps = ref.watch(fieldAppProvider).reps;
@@ -38,6 +233,25 @@ class _WorkforceFailoverViewState extends ConsumerState<WorkforceFailoverView> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'FIELD WORKFORCE (${reps.length} registered)',
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                color: Color(0xFF94A3B8),
+              ),
+            ),
+            FilledButton.icon(
+              onPressed: _showAddRepDialog,
+              icon: const Icon(Icons.person_add, size: 18),
+              label: const Text('Add Sales Rep'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
         if (_failoverBanner != null)
           Container(
             margin: const EdgeInsets.only(bottom: 14),
@@ -70,7 +284,10 @@ class _WorkforceFailoverViewState extends ConsumerState<WorkforceFailoverView> {
         ),
         const SizedBox(height: 10),
         if (group.isEmpty)
-          const Text('No reps loaded.', style: TextStyle(color: Color(0xFF94A3B8)))
+          const Text(
+            'No reps registered in this track yet. Click "Add Sales Rep" to onboard field reps.',
+            style: TextStyle(color: Color(0xFF94A3B8)),
+          )
         else
           Wrap(
             spacing: 12,

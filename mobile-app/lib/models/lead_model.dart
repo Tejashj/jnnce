@@ -7,11 +7,9 @@ enum RepRoleProfile {
 
 extension RepRoleProfileExt on RepRoleProfile {
   String get trackType => this == RepRoleProfile.mrRx ? 'Rx' : 'OTC';
+  String get roleType => this == RepRoleProfile.mrRx ? 'MR_Rx' : 'Trade_OTC';
   String get label =>
       this == RepRoleProfile.mrRx ? 'Clinical MR (Rx)' : 'Retail Trade Rep (OTC)';
-  String get defaultRepId => this == RepRoleProfile.mrRx
-      ? 'mr-rx-demo-001'
-      : 'trade-otc-demo-002';
 }
 
 class LeadItem {
@@ -82,9 +80,9 @@ class LeadItem {
       organizationType: json['organization_type']?.toString() ?? 'Clinic',
       trackType: json['track_type']?.toString() ?? 'Rx',
       specialty: json['specialty']?.toString() ?? 'General_Medicine',
-      cityZone: json['city_zone']?.toString() ?? 'Bengaluru_Central',
-      lat: (json['lat'] as num?)?.toDouble() ?? 12.9716,
-      lng: (json['lng'] as num?)?.toDouble() ?? 77.5946,
+      cityZone: json['city_zone']?.toString() ?? 'Unassigned',
+      lat: (json['lat'] as num?)?.toDouble() ?? 0.0,
+      lng: (json['lng'] as num?)?.toDouble() ?? 0.0,
       priority: json['priority']?.toString() ?? 'Warm',
       mlScore: (json['ml_score'] as num?)?.toDouble() ?? 50.0,
       aiConfidence: (json['ai_confidence'] as num?)?.toDouble() ?? 0.75,
@@ -221,11 +219,11 @@ class StockoutAlert {
   factory StockoutAlert.fromJson(Map<String, dynamic> json) {
     return StockoutAlert(
       id: json['id']?.toString() ?? '',
-      pharmacyName: json['pharmacy_name']?.toString() ?? 'Nearby Pharmacy',
-      cityZone: json['city_zone']?.toString() ?? 'Bengaluru_Central',
-      lat: (json['lat'] as num?)?.toDouble() ?? 12.9716,
-      lng: (json['lng'] as num?)?.toDouble() ?? 77.5946,
-      skuCode: json['sku_code']?.toString() ?? 'RX-CARD-10',
+      pharmacyName: json['pharmacy_name']?.toString() ?? 'Pharmacy',
+      cityZone: json['city_zone']?.toString() ?? 'Unassigned',
+      lat: (json['lat'] as num?)?.toDouble() ?? 0.0,
+      lng: (json['lng'] as num?)?.toDouble() ?? 0.0,
+      skuCode: json['sku_code']?.toString() ?? '',
       shortageLevel: json['shortage_level']?.toString() ?? 'High',
     );
   }

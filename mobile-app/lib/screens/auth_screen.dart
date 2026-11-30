@@ -21,10 +21,10 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   String? _errorMsg;
 
   final TextEditingController _orgNameCtrl = TextEditingController();
-  final TextEditingController _licenseCtrl = TextEditingController(text: 'DL-KA-2026-4410');
-  final TextEditingController _emailCtrl = TextEditingController(text: 'admin@apexpharma.in');
-  final TextEditingController _orgCodeCtrl = TextEditingController(text: 'PL-APEX01');
-  final TextEditingController _passwordCtrl = TextEditingController(text: 'Pharma@2026');
+  final TextEditingController _licenseCtrl = TextEditingController();
+  final TextEditingController _emailCtrl = TextEditingController();
+  final TextEditingController _orgCodeCtrl = TextEditingController();
+  final TextEditingController _passwordCtrl = TextEditingController();
 
   @override
   void dispose() {
@@ -135,13 +135,6 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     onSelectionChanged: (sel) => setState(() {
                       _isSignup = sel.first;
                       _errorMsg = null;
-                      if (_isSignup) {
-                        _orgNameCtrl.text = 'Biocon Clinical Labs';
-                        _emailCtrl.text = 'ops@biocon-demo.in';
-                      } else {
-                        _emailCtrl.text = 'admin@apexpharma.in';
-                        _orgCodeCtrl.text = 'PL-APEX01';
-                      }
                     }),
                   ),
                   const SizedBox(height: 16),
@@ -150,6 +143,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                       controller: _orgNameCtrl,
                       decoration: const InputDecoration(
                         labelText: 'Pharmaceutical Organization Name',
+                        hintText: 'e.g. Acme Clinical Pharma Pvt Ltd',
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
@@ -159,6 +153,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                       controller: _licenseCtrl,
                       decoration: const InputDecoration(
                         labelText: 'Drug / CDSCO License Number',
+                        hintText: 'e.g. DL-KA-2026-0001',
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
@@ -169,6 +164,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     controller: _emailCtrl,
                     decoration: const InputDecoration(
                       labelText: 'Admin Email',
+                      hintText: 'admin@yourpharma.com',
                       border: OutlineInputBorder(),
                       isDense: true,
                     ),
@@ -178,7 +174,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     TextField(
                       controller: _orgCodeCtrl,
                       decoration: const InputDecoration(
-                        labelText: 'Organization Code (e.g. PL-APEX01)',
+                        labelText: 'Organization Code (Optional if signing in via Firebase)',
+                        hintText: 'e.g. PL-XXXXXX',
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
@@ -189,7 +186,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     controller: _passwordCtrl,
                     obscureText: true,
                     decoration: const InputDecoration(
-                      labelText: 'Password (Firebase Auth / Local Session)',
+                      labelText: 'Password (Firebase Auth / Workspace)',
                       border: OutlineInputBorder(),
                       isDense: true,
                     ),
@@ -225,19 +222,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: _submitting
-                          ? null
-                          : () => ref.read(fieldAppProvider.notifier).enterDefaultDemoOrg(),
-                      icon: const Icon(Icons.bolt, color: Color(0xFFF59E0B)),
-                      label: const Text('Instant Demo: Apex Pharma India (org_default_pharma)'),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
                   Text(
-                    'Endpoint: ${state.apiBaseUrl} · Firebase Auth auto-activates when configured, with automatic REST/SQLite tenant isolation fallback.',
+                    'Endpoint: ${state.apiBaseUrl} · Multi-tenant authentication via Firebase Auth & FastAPI.',
                     style: const TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
                   ),
                 ],

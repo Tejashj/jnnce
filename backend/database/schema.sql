@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS sales_reps (
     org_id TEXT NOT NULL DEFAULT 'org_default_pharma',
     name TEXT NOT NULL,
     email TEXT NOT NULL,
+    phone TEXT,
     role_type TEXT NOT NULL CHECK (role_type IN ('MR_Rx', 'Trade_OTC')),
     specialty_tags TEXT[] NOT NULL DEFAULT '{}',
     territory_zone TEXT NOT NULL,

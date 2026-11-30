@@ -1,6 +1,5 @@
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform, kIsWeb;
-import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 
@@ -80,20 +79,30 @@ class FieldAppState {
     this.pendingSyncCount = 0,
     this.isOnline = true,
     this.isSyncing = false,
-    this.currentLat = 12.9716,
-    this.currentLng = 77.5946,
+    this.currentLat = 0.0,
+    this.currentLng = 0.0,
     this.apiBaseUrl = '',
     this.statusBanner,
     this.isAuthenticated = false,
-    this.activeOrgId = 'org_default_pharma',
-    this.activeOrgName = 'Apex Pharma India',
-    this.orgCode = 'PL-APEX01',
-    this.adminEmail = 'admin@apexpharma.in',
+    this.activeOrgId = '',
+    this.activeOrgName = '',
+    this.orgCode,
+    this.adminEmail,
     this.inventoryStatus = const {'summary': {}, 'batches': []},
     this.clinicalCases = const [],
     this.latestSafetyRegistration,
     this.peerRecommendationResult,
   });
+
+  String? get activeRepId {
+    if (reps.isEmpty) return null;
+    final targetRole = activeRole.roleType;
+    final match = reps.where((r) => r['role_type']?.toString() == targetRole);
+    if (match.isNotEmpty) {
+      return match.first['id']?.toString();
+    }
+    return reps.first['id']?.toString();
+  }
 
   List<LeadItem> get roleLeads {
     final targetTrack = activeRole.trackType;
@@ -114,8 +123,13 @@ class FieldAppState {
   }
 
   List<StockoutAlert> get nearbyStockouts2km {
+    if (currentLat == 0.0 && currentLng == 0.0) return const [];
     return stockouts
-        .where((s) => haversineKm(currentLat, currentLng, s.lat, s.lng) <= 2.0)
+        .where(
+          (s) =>
+              (s.lat != 0.0 || s.lng != 0.0) &&
+              haversineKm(currentLat, currentLng, s.lat, s.lng) <= 2.0,
+        )
         .toList();
   }
 
@@ -306,9 +320,9 @@ class FieldAppNotifier extends StateNotifier<FieldAppState> {
       final cached = await _db.getCachedLeads();
       final pending = await _db.getPendingActions();
       state = state.copyWith(
-        leads: cached.isNotEmpty ? cached : _fallbackDemoLeads(),
-        products: state.products.isNotEmpty ? state.products : _fallbackDemoProducts(),
-        stockouts: state.stockouts.isNotEmpty ? state.stockouts : _fallbackDemoStockouts(),
+        leads: cached,
+        products: state.products,
+        stockouts: state.stockouts,
         pendingSyncCount: pending.length,
         isOnline: false,
       );
@@ -363,12 +377,23 @@ class FieldAppNotifier extends StateNotifier<FieldAppState> {
         firebaseIdToken: idToken,
         city: city,
       );
+      final resolvedOrgId = resp['org_id']?.toString() ?? '';
+      _api.setOrgId(resolvedOrgId);
       state = state.copyWith(
         isAuthenticated: true,
-        activeOrgId: resp['org_id']?.toString() ?? 'org_default_pharma',
+        activeOrgId: resolvedOrgId,
         activeOrgName: resp['org_name']?.toString() ?? name,
         orgCode: resp['org_code']?.toString(),
         adminEmail: resp['admin_email']?.toString() ?? adminEmail,
+        leads: const [],
+        products: const [],
+        stockouts: const [],
+        reps: const [],
+        telemetry: const {},
+        kolGraph: const {},
+        complianceLogs: const [],
+        clinicalCases: const [],
+        inventoryStatus: const {'summary': {}, 'batches': []},
         statusBanner: 'Organization "$name" provisioned (${resp['org_code']}).',
       );
       await refreshData();
@@ -400,10 +425,12 @@ class FieldAppNotifier extends StateNotifier<FieldAppState> {
         password: password,
         firebaseIdToken: idToken,
       );
+      final resolvedOrgId = resp['org_id']?.toString() ?? '';
+      _api.setOrgId(resolvedOrgId);
       state = state.copyWith(
         isAuthenticated: true,
-        activeOrgId: resp['org_id']?.toString() ?? 'org_default_pharma',
-        activeOrgName: resp['org_name']?.toString() ?? 'Pharma Organization',
+        activeOrgId: resolvedOrgId,
+        activeOrgName: resp['org_name']?.toString() ?? '',
         orgCode: resp['org_code']?.toString(),
         adminEmail: resp['admin_email']?.toString() ?? adminEmail,
         statusBanner: 'Signed into ${resp['org_name']} (${resp['org_id']}).',
@@ -415,26 +442,23 @@ class FieldAppNotifier extends StateNotifier<FieldAppState> {
     }
   }
 
-  Future<void> enterDefaultDemoOrg() async {
-    _api.setOrgId('org_default_pharma');
-    state = state.copyWith(
-      isAuthenticated: true,
-      activeOrgId: 'org_default_pharma',
-      activeOrgName: 'Apex Pharma India',
-      orgCode: 'PL-APEX01',
-      adminEmail: 'admin@apexpharma.in',
-    );
-    await refreshData();
-  }
-
   Future<void> logoutOrganization() async {
     await FirebaseClient.signOut();
-    _api.setOrgId('org_default_pharma');
-    state = state.copyWith(
-      isAuthenticated: false,
-      latestSafetyRegistration: null,
-      peerRecommendationResult: null,
+    _api.clearOrgId();
+    await _db.clearCachedLeads();
+    state = FieldAppState(
+      apiBaseUrl: _api.baseUrl,
+      dropzoneDirPath: state.dropzoneDirPath,
+      currentLat: state.currentLat,
+      currentLng: state.currentLng,
+      isOnline: state.isOnline,
     );
+  }
+
+  Future<Map<String, dynamic>> createSalesRep(Map<String, dynamic> payload) async {
+    final res = await _api.createRep(payload);
+    await refreshManagerData();
+    return res;
   }
 
   Future<Map<String, dynamic>> registerMedicineProduct(Map<String, dynamic> payload) async {
@@ -509,36 +533,17 @@ class FieldAppNotifier extends StateNotifier<FieldAppState> {
     return parsed;
   }
 
-  Future<void> seedBundledSampleCsvs() async {
-    const sampleFiles = [
-      'bengaluru_cardiology_conference.csv',
-      'indiranagar_pharmacy_stockouts.csv',
-      'secondary_sales_erp_export.csv',
-    ];
-    for (final fileName in sampleFiles) {
-      final text = await rootBundle.loadString('assets/sample_dropzone/$fileName');
-      if (_dropzoneWatcher.supportsDirectoryWatch) {
-        await _dropzoneWatcher.copySampleToDropzone(
-          state.dropzoneDirPath,
-          fileName,
-          text,
-        );
-      } else {
-        await processCsvContent(fileName, text);
-      }
-    }
-  }
-
   Future<String> submitOrQueueVoiceDebrief({
     required String leadId,
     String? productId,
     required String transcript,
     required String language,
   }) async {
+    final repId = state.activeRepId;
     try {
       final resp = await _api.submitVoiceDebrief(
         leadId: leadId,
-        repId: state.activeRole.defaultRepId,
+        repId: repId,
         productId: productId,
         transcript: transcript,
         language: language,
@@ -553,7 +558,7 @@ class FieldAppNotifier extends StateNotifier<FieldAppState> {
     } catch (_) {
       await _db.enqueueAction('voice_debrief', {
         'lead_id': leadId,
-        'rep_id': state.activeRole.defaultRepId,
+        'rep_id': repId,
         'product_id': productId,
         'transcript': transcript,
         'language': language,
@@ -608,10 +613,14 @@ class FieldAppNotifier extends StateNotifier<FieldAppState> {
     required int quantityPacks,
     int patientCourses = 1,
   }) async {
+    final repId = state.activeRepId;
+    if (repId == null || repId.isEmpty) {
+      return 'No sales rep registered for this organization. Add a rep under Workforce first.';
+    }
     try {
       await _api.dispatchSampleOrScheme(
         leadId: leadId,
-        repId: state.activeRole.defaultRepId,
+        repId: repId,
         productId: productId,
         entryType: entryType,
         quantityPacks: quantityPacks,
@@ -622,7 +631,7 @@ class FieldAppNotifier extends StateNotifier<FieldAppState> {
     } catch (_) {
       await _db.enqueueAction('sample_dispatch', {
         'lead_id': leadId,
-        'rep_id': state.activeRole.defaultRepId,
+        'rep_id': repId,
         'product_id': productId,
         'entry_type': entryType,
         'quantity_packs': quantityPacks,
@@ -687,100 +696,4 @@ class FieldAppNotifier extends StateNotifier<FieldAppState> {
   }
 
   Future<List<PendingSyncAction>> getPendingQueueItems() => _db.getPendingActions();
-
-  List<LeadItem> _fallbackDemoLeads() => [
-        LeadItem(
-          id: 'demo-rx-1',
-          fullName: 'Dr. Arvind Kulkarni',
-          organizationName: 'Manipal Hospital Bengaluru',
-          organizationType: 'Hospital',
-          trackType: 'Rx',
-          specialty: 'Cardiology',
-          cityZone: 'Bengaluru_Central',
-          lat: 12.9718,
-          lng: 77.5950,
-          priority: 'Hot',
-          mlScore: 88.4,
-          aiConfidence: 0.92,
-          consentVerified: true,
-          phone: '9845123401',
-          email: 'arvind.kulkarni@manipal.org',
-          slaDeadlineAt:
-              DateTime.now().add(const Duration(minutes: 75)).toUtc().toIso8601String(),
-          ytdSamplesUsed: 4,
-        ),
-        LeadItem(
-          id: 'demo-otc-1',
-          fullName: 'MedPlus Indiranagar Flagship',
-          organizationName: 'MedPlus Wellness Chain',
-          organizationType: 'Pharmacy',
-          trackType: 'OTC',
-          specialty: 'OTC_Retail',
-          cityZone: 'Bengaluru_East',
-          lat: 12.9784,
-          lng: 77.6408,
-          priority: 'Hot',
-          mlScore: 84.0,
-          aiConfidence: 0.89,
-          consentVerified: true,
-          phone: '9900223301',
-          email: 'orders@medplus-hub.in',
-          slaDeadlineAt:
-              DateTime.now().add(const Duration(minutes: 45)).toUtc().toIso8601String(),
-        ),
-      ];
-
-  List<ProductItem> _fallbackDemoProducts() => const [
-        ProductItem(
-          id: 'prod-rx-1',
-          skuCode: 'RX-CARD-10',
-          name: 'CardioShield 10mg',
-          trackType: 'Rx',
-          therapeuticCategory: 'Cardiology',
-          approvedIndications: 'Essential hypertension and chronic stable angina',
-          contraindications: 'Severe hypotension, pregnancy',
-          isControlledSedative: false,
-          annualSampleCap: 12,
-          mrpInr: 245.0,
-          retailerMarginPct: 16.0,
-        ),
-        ProductItem(
-          id: 'prod-rx-sed',
-          skuCode: 'RX-NEUR-05',
-          name: 'NeuroCalm 5mg (Controlled)',
-          trackType: 'Rx',
-          therapeuticCategory: 'Neurology',
-          approvedIndications: 'Acute refractory seizure episodes',
-          contraindications: 'Respiratory depression',
-          isControlledSedative: true,
-          annualSampleCap: 0,
-          mrpInr: 195.0,
-          retailerMarginPct: 14.0,
-        ),
-        ProductItem(
-          id: 'prod-otc-1',
-          skuCode: 'OTC-PAIN-50',
-          name: 'QuickFlex Pain Gel 50g',
-          trackType: 'OTC',
-          therapeuticCategory: 'OTC_Retail',
-          approvedIndications: 'Topical relief for muscular sprains',
-          contraindications: 'Do not apply on broken skin',
-          isControlledSedative: false,
-          annualSampleCap: 0,
-          mrpInr: 135.0,
-          retailerMarginPct: 24.0,
-        ),
-      ];
-
-  List<StockoutAlert> _fallbackDemoStockouts() => const [
-        StockoutAlert(
-          id: 'stk-1',
-          pharmacyName: 'Apollo Pharmacy MG Road',
-          cityZone: 'Bengaluru_Central',
-          lat: 12.9742,
-          lng: 77.6010,
-          skuCode: 'RX-CARD-10',
-          shortageLevel: 'Critical',
-        ),
-      ];
 }

@@ -35,13 +35,7 @@ def _find_org_product(
     product_code: str,
 ) -> dict[str, Any] | None:
     rows = store._select_rows("product_catalog", {"org_id": org_id, "sku_code": product_code})
-    if rows:
-        return rows[0]
-    if org_id != "org_default_pharma":
-        fallback = store._select_rows("product_catalog", {"org_id": "org_default_pharma", "sku_code": product_code})
-        if fallback:
-            return fallback[0]
-    return None
+    return rows[0] if rows else None
 
 
 def _check_product_safety_for_age_group(

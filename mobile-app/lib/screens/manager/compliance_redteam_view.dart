@@ -11,9 +11,7 @@ class ComplianceRedTeamView extends ConsumerStatefulWidget {
 }
 
 class _ComplianceRedTeamViewState extends ConsumerState<ComplianceRedTeamView> {
-  final TextEditingController _draftCtrl = TextEditingController(
-    text: '100% safe guaranteed cure for diabetes with zero side effects plus free flight to Goa!',
-  );
+  final TextEditingController _draftCtrl = TextEditingController();
   String _trackType = 'Rx';
   Map<String, dynamic>? _redTeamResult;
 

@@ -53,20 +53,6 @@ class PlatformDropzoneWatcher {
     });
   }
 
-  Future<void> copySampleToDropzone(
-    String folderPath,
-    String fileName,
-    String content,
-  ) async {
-    if (!supportsDirectoryWatch) return;
-    final dir = Directory(folderPath);
-    if (!await dir.exists()) {
-      await dir.create(recursive: true);
-    }
-    final file = File(p.join(folderPath, fileName));
-    await file.writeAsString(content);
-  }
-
   void dispose() {
     _sub?.cancel();
     _sub = null;
