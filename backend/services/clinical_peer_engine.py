@@ -317,3 +317,282 @@ def recommend_for_junior_doctor(
         "filtered_unsafe_count": filtered_unsafe_count,
         "recommendations": recommendations[:top_k],
     }
+
+
+_DDI_PAIR_RULES: list[tuple[tuple[str, ...], tuple[str, ...], str, str, str]] = [
+    (
+        ("nimesulide", "ibuprofen", "diclofenac", "naproxen", "ketorolac", "aceclofenac"),
+        ("ciprofloxacin", "levofloxacin", "ofloxacin", "moxifloxacin"),
+        "Critical",
+        "NSAID + Fluoroquinolone CNS Toxicity",
+        "Combining an NSAID with a fluoroquinolone lowers the seizure threshold and increases central nervous system excitation.",
+    ),
+    (
+        ("nimesulide", "ibuprofen", "diclofenac", "naproxen", "aspirin"),
+        ("warfarin", "clopidogrel", "apixaban", "rivaroxaban", "heparin"),
+        "Critical",
+        "NSAID + Anticoagulant / Antiplatelet Bleed Risk",
+        "Concurrent NSAID and blood thinner sharply raises upper gastrointestinal and systemic bleeding risk.",
+    ),
+    (
+        ("atorvastatin", "simvastatin", "rosuvastatin"),
+        ("clarithromycin", "erythromycin", "itraconazole", "ketoconazole"),
+        "Critical",
+        "Statin + CYP3A4 Inhibitor Myopathy Risk",
+        "Strong enzyme inhibition elevates statin blood levels and can trigger severe muscle injury (rhabdomyolysis).",
+    ),
+    (
+        ("nitroglycerin", "isosorbide"),
+        ("sildenafil", "tadalafil", "vardenafil"),
+        "Critical",
+        "Nitrate + PDE5 Inhibitor Severe Hypotension",
+        "Taking nitrates with PDE5 inhibitors can cause life-threatening drops in blood pressure.",
+    ),
+    (
+        ("clonazepam", "diazepam", "alprazolam", "lorazepam"),
+        ("tramadol", "morphine", "codeine", "oxycodone", "zolpidem"),
+        "Critical",
+        "Benzodiazepine + Sedative/Opioid Respiratory Risk",
+        "Combined central nervous system depressants can cause excessive sedation and slowed breathing.",
+    ),
+    (
+        ("amlodipine", "verapamil", "diltiazem", "nifedipine"),
+        ("atenolol", "metoprolol", "propranolol", "bisoprolol"),
+        "High",
+        "Calcium Channel Blocker + Beta-Blocker Overlap",
+        "Monitor heart rate and blood pressure closely for additive hypotension or slow heart rate.",
+    ),
+    (
+        ("glimepiride", "glibenclamide", "glipizide", "insulin"),
+        ("ciprofloxacin", "levofloxacin", "ofloxacin"),
+        "High",
+        "Antidiabetic + Fluoroquinolone Blood Sugar Swing",
+        "Fluoroquinolones can trigger unexpected low blood sugar when taken alongside insulin or sulfonylureas.",
+    ),
+    (
+        ("enalapril", "ramipril", "telmisartan", "losartan"),
+        ("spironolactone", "eplerenone", "potassium"),
+        "High",
+        "ACEi / ARB + Potassium-Sparing Hyperkalemia Risk",
+        "Check serum potassium and kidney function regularly due to additive potassium retention.",
+    ),
+]
+
+_ACTIVE_MOLECULES = (
+    "amlodipine",
+    "atorvastatin",
+    "rosuvastatin",
+    "metformin",
+    "sitagliptin",
+    "glimepiride",
+    "amoxicillin",
+    "clavulanic",
+    "pantoprazole",
+    "omeprazole",
+    "clonazepam",
+    "pregabalin",
+    "nimesulide",
+    "ibuprofen",
+    "diclofenac",
+    "paracetamol",
+    "acetaminophen",
+    "ciprofloxacin",
+    "levofloxacin",
+    "osimertinib",
+    "aspirin",
+    "clopidogrel",
+    "warfarin",
+    "telmisartan",
+    "losartan",
+)
+
+
+def check_drug_interactions(
+    store: DualStore,
+    org_id: str,
+    medicines: list[Any],
+    age_group: str = "adult_18_64",
+    is_pregnant: bool = False,
+    comorbidities: list[str] | None = None,
+) -> dict[str, Any]:
+    """
+    Evaluate 1+ prescribed/ongoing medicines (IDs, SKUs, or raw molecule names) against
+    the DDI pair graph, duplicate ingredient rules, age/pregnancy checks, and organ comorbidities.
+    """
+    effective_age_group = "pregnancy" if is_pregnant else (
+        age_group if age_group in AGE_GROUPS else "adult_18_64"
+    )
+    comorb_list = [str(c).strip() for c in (comorbidities or []) if str(c).strip()]
+    comorb_lower = {c.lower() for c in comorb_list}
+
+    org_products = store._select_rows("product_catalog", {"org_id": org_id})
+    by_id = {str(p.get("id")): p for p in org_products}
+    by_sku = {str(p.get("sku_code", "")).upper(): p for p in org_products}
+
+    resolved_items: list[dict[str, Any]] = []
+    for raw in medicines:
+        if isinstance(raw, dict):
+            ref = str(raw.get("product_id") or raw.get("sku_code") or raw.get("name") or "").strip()
+            fallback_name = str(raw.get("name") or ref).strip()
+            fallback_comp = str(raw.get("composition") or fallback_name).strip()
+        else:
+            ref = str(raw).strip()
+            fallback_name = ref
+            fallback_comp = ref
+        if not ref:
+            continue
+
+        prod = by_id.get(ref) or by_sku.get(ref.upper())
+        if prod is None:
+            for p in org_products:
+                if p.get("name", "").strip().lower() == ref.lower():
+                    prod = p
+                    break
+
+        if prod is not None:
+            resolved_items.append(
+                {
+                    "product_id": prod.get("id"),
+                    "sku_code": prod.get("sku_code"),
+                    "name": prod.get("name"),
+                    "composition": str(prod.get("composition") or prod.get("name") or ""),
+                    "product_record": prod,
+                }
+            )
+        else:
+            resolved_items.append(
+                {
+                    "product_id": None,
+                    "sku_code": None,
+                    "name": fallback_name,
+                    "composition": fallback_comp,
+                    "product_record": None,
+                }
+            )
+
+    alerts: list[dict[str, Any]] = []
+
+    # 1. Per-medicine Age / Pregnancy & Organ Comorbidity Safety
+    for item in resolved_items:
+        comp_lower = f"{item['name']} {item['composition']}".lower()
+        prod_rec = item["product_record"]
+        if prod_rec is not None:
+            is_safe, cohort_status, cohort_note = _check_product_safety_for_age_group(
+                prod_rec, effective_age_group
+            )
+            if not is_safe or cohort_status in ("Contraindicated", "Caution"):
+                alerts.append(
+                    {
+                        "severity": "Critical" if not is_safe else "Moderate",
+                        "type": "Pregnancy" if is_pregnant else "Age_Safety",
+                        "pair": [item["name"]],
+                        "title": f"{item['name']} · {'Pregnancy' if is_pregnant else effective_age_group} ({cohort_status})",
+                        "plain_english_advice": cohort_note,
+                    }
+                )
+        elif is_pregnant and any(
+            k in comp_lower
+            for k in ("atorvastatin", "rosuvastatin", "simvastatin", "warfarin", "nimesulide", "ciprofloxacin", "telmisartan", "losartan")
+        ):
+            alerts.append(
+                {
+                    "severity": "Critical",
+                    "type": "Pregnancy",
+                    "pair": [item["name"]],
+                    "title": f"{item['name']} · Pregnancy Contraindication",
+                    "plain_english_advice": f"{item['name']} carries fetal risk in pregnancy and should be avoided.",
+                }
+            )
+
+        if any("renal" in c or "kidney" in c or "ckd" in c for c in comorb_lower):
+            if any(k in comp_lower for k in ("metformin", "pregabalin", "nimesulide", "ibuprofen", "diclofenac")):
+                alerts.append(
+                    {
+                        "severity": "High",
+                        "type": "Comorbidity",
+                        "pair": [item["name"]],
+                        "title": f"{item['name']} · Kidney Caution",
+                        "plain_english_advice": f"Patient has Renal Impairment: verify kidney function (eGFR) and adjust or avoid {item['name']}.",
+                    }
+                )
+        if any("hepatic" in c or "liver" in c for c in comorb_lower):
+            if any(k in comp_lower for k in ("atorvastatin", "simvastatin", "rosuvastatin", "nimesulide", "paracetamol")):
+                alerts.append(
+                    {
+                        "severity": "High",
+                        "type": "Comorbidity",
+                        "pair": [item["name"]],
+                        "title": f"{item['name']} · Liver Caution",
+                        "plain_english_advice": f"Patient has Hepatic Impairment: check liver enzymes before continuing {item['name']}.",
+                    }
+                )
+
+    # 2. Pairwise DDI & Duplicate Ingredient Graph
+    seen_pairs: set[tuple[str, str, str]] = set()
+    for i in range(len(resolved_items)):
+        for j in range(i + 1, len(resolved_items)):
+            a = resolved_items[i]
+            b = resolved_items[j]
+            text_a = f"{a['name']} {a['composition']}".lower()
+            text_b = f"{b['name']} {b['composition']}".lower()
+
+            for mol in _ACTIVE_MOLECULES:
+                if mol in text_a and mol in text_b:
+                    key = ("dup", mol, f"{min(a['name'], b['name'])}|{max(a['name'], b['name'])}")
+                    if key not in seen_pairs:
+                        seen_pairs.add(key)
+                        alerts.append(
+                            {
+                                "severity": "High",
+                                "type": "Duplicate_Ingredient",
+                                "pair": [a["name"], b["name"]],
+                                "title": f"Duplicate Active Ingredient ({mol.title()})",
+                                "plain_english_advice": f"Both '{a['name']}' and '{b['name']}' contain {mol.title()}. Avoid double dosing.",
+                            }
+                        )
+
+            for group1, group2, severity, title, advice in _DDI_PAIR_RULES:
+                match_ab = any(g in text_a for g in group1) and any(g in text_b for g in group2)
+                match_ba = any(g in text_b for g in group1) and any(g in text_a for g in group2)
+                if match_ab or match_ba:
+                    key = ("ddi", title, f"{min(a['name'], b['name'])}|{max(a['name'], b['name'])}")
+                    if key not in seen_pairs:
+                        seen_pairs.add(key)
+                        alerts.append(
+                            {
+                                "severity": severity,
+                                "type": "DDI",
+                                "pair": [a["name"], b["name"]],
+                                "title": f"{title}: {a['name']} + {b['name']}",
+                                "plain_english_advice": advice,
+                            }
+                        )
+
+    has_critical = any(al["severity"] == "Critical" for al in alerts)
+    if not alerts:
+        summary = "No drug-drug interactions, duplicate ingredients, or age/organ conflicts detected."
+    elif has_critical:
+        summary = f"CRITICAL SAFETY ALERT: {len(alerts)} conflict(s) detected. Review before signing prescription."
+    else:
+        summary = f"Caution: {len(alerts)} monitoring note(s) identified for this combination."
+
+    return {
+        "org_id": org_id,
+        "age_group": effective_age_group,
+        "is_pregnant": is_pregnant,
+        "comorbidities": comorb_list,
+        "medicine_count": len(resolved_items),
+        "checked_medicines": [
+            {
+                "product_id": r["product_id"],
+                "sku_code": r["sku_code"],
+                "name": r["name"],
+                "composition": r["composition"],
+            }
+            for r in resolved_items
+        ],
+        "has_critical_conflict": has_critical,
+        "alert_count": len(alerts),
+        "alerts": alerts,
+        "safety_summary": summary,
+    }

@@ -392,6 +392,29 @@ CREATE TABLE IF NOT EXISTS rag_vectors (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS patient_encounters (
+    encounter_id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    org_id TEXT NOT NULL DEFAULT 'org_default_pharma',
+    doctor_id TEXT NOT NULL,
+    patient_ref TEXT NOT NULL,
+    patient_age INTEGER NOT NULL DEFAULT 40,
+    age_group TEXT NOT NULL DEFAULT 'adult_18_64',
+    is_pregnant INTEGER NOT NULL DEFAULT 0,
+    comorbidities_json TEXT NOT NULL DEFAULT '[]',
+    vitals_json TEXT NOT NULL DEFAULT '{}',
+    chief_complaint TEXT NOT NULL DEFAULT '',
+    diagnosis TEXT NOT NULL DEFAULT '',
+    ongoing_medications_json TEXT NOT NULL DEFAULT '[]',
+    prescribed_items_json TEXT NOT NULL DEFAULT '[]',
+    interaction_alerts_json TEXT NOT NULL DEFAULT '[]',
+    trial_packs_dispensed_json TEXT NOT NULL DEFAULT '[]',
+    clinical_notes TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'Signed',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 """
 
 _TABLE_PK: dict[str, str] = {
@@ -402,10 +425,21 @@ _TABLE_PK: dict[str, str] = {
     "doctor_sample_requests": "request_id",
     "msl_inquiries": "inquiry_id",
     "rag_vectors": "vector_id",
+    "patient_encounters": "encounter_id",
 }
 
-_JSON_ARRAY_FIELDS = {"specialty_tags", "violated_rules", "peculiar_flags", "embedding_json"}
-_JSON_DICT_FIELDS = {"age_group_suitability", "metadata_json"}
+_JSON_ARRAY_FIELDS = {
+    "specialty_tags",
+    "violated_rules",
+    "peculiar_flags",
+    "embedding_json",
+    "comorbidities_json",
+    "ongoing_medications_json",
+    "prescribed_items_json",
+    "interaction_alerts_json",
+    "trial_packs_dispensed_json",
+}
+_JSON_DICT_FIELDS = {"age_group_suitability", "metadata_json", "vitals_json"}
 _BOOL_FIELDS = {
     "is_active",
     "is_available",
@@ -417,6 +451,7 @@ _BOOL_FIELDS = {
     "rx_required",
     "escalated_to_medical_affairs",
     "routed_to_msl",
+    "is_pregnant",
 }
 
 
@@ -444,6 +479,8 @@ class DualStore:
     FIRESTORE_SALES_REPS = "sales_reps"
     FIRESTORE_DOCTORS = "doctors"
     FIRESTORE_MSL_INQUIRIES = "msl_inquiries"
+    FIRESTORE_PATIENT_ENCOUNTERS = "patient_encounters"
+    FIRESTORE_RAG_VECTORS = "rag_vectors"
 
     def __init__(
         self,
@@ -494,6 +531,8 @@ class DualStore:
             self.FIRESTORE_SALES_REPS: {},
             self.FIRESTORE_DOCTORS: {},
             self.FIRESTORE_MSL_INQUIRIES: {},
+            self.FIRESTORE_PATIENT_ENCOUNTERS: {},
+            self.FIRESTORE_RAG_VECTORS: {},
         }
         self._local_fcm_outbox: list[dict[str, Any]] = []
 
@@ -1336,7 +1375,20 @@ class DualStore:
         payload.setdefault("org_id", "org_default_pharma")
         payload.setdefault("created_at", now)
         payload["updated_at"] = now
-        return self._upsert_row("rag_vectors", payload)
+        saved = self._upsert_row("rag_vectors", payload)
+        self._mirror_to_firestore(
+            self.FIRESTORE_RAG_VECTORS,
+            saved["vector_id"],
+            {
+                "vector_id": saved["vector_id"],
+                "org_id": saved["org_id"],
+                "source_type": saved["source_type"],
+                "source_id": saved["source_id"],
+                "title": saved.get("title", ""),
+                "updated_at": saved.get("updated_at", now),
+            },
+        )
+        return saved
 
     def list_rag_vectors(
         self,
@@ -1347,3 +1399,30 @@ class DualStore:
         if source_type:
             filters["source_type"] = source_type
         return self._select_rows("rag_vectors", filters)
+
+    def upsert_patient_encounter(self, encounter_data: dict[str, Any]) -> dict[str, Any]:
+        """Persist a patient consultation & e-prescription encounter and mirror to Firestore."""
+        now = _utc_now_iso()
+        payload = {**encounter_data}
+        payload.setdefault("encounter_id", _new_uuid())
+        payload.setdefault("org_id", "org_default_pharma")
+        payload.setdefault("status", "Signed")
+        payload.setdefault("created_at", now)
+        payload["updated_at"] = now
+        saved = self._upsert_row("patient_encounters", payload)
+        self._mirror_to_firestore(
+            self.FIRESTORE_PATIENT_ENCOUNTERS,
+            saved["encounter_id"],
+            {
+                "encounter_id": saved["encounter_id"],
+                "org_id": saved["org_id"],
+                "doctor_id": saved["doctor_id"],
+                "patient_ref": saved["patient_ref"],
+                "patient_age": saved.get("patient_age"),
+                "age_group": saved.get("age_group"),
+                "diagnosis": saved.get("diagnosis", ""),
+                "status": saved.get("status", "Signed"),
+                "updated_at": saved.get("updated_at", now),
+            },
+        )
+        return saved

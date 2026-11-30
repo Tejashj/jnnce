@@ -492,3 +492,31 @@ CREATE TABLE IF NOT EXISTS rag_vectors (
 );
 
 CREATE INDEX IF NOT EXISTS idx_rag_vectors_org ON rag_vectors (org_id, source_type);
+
+-- ----------------------------------------------------------------------------
+-- 20. patient_encounters (Doctor Patient Consultations & Smart E-Prescriptions)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS patient_encounters (
+    encounter_id TEXT PRIMARY KEY,
+    tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    org_id TEXT NOT NULL DEFAULT 'org_default_pharma',
+    doctor_id TEXT NOT NULL,
+    patient_ref TEXT NOT NULL,
+    patient_age INTEGER NOT NULL DEFAULT 40,
+    age_group TEXT NOT NULL DEFAULT 'adult_18_64',
+    is_pregnant BOOLEAN NOT NULL DEFAULT FALSE,
+    comorbidities_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    vitals_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    chief_complaint TEXT NOT NULL DEFAULT '',
+    diagnosis TEXT NOT NULL DEFAULT '',
+    ongoing_medications_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    prescribed_items_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    interaction_alerts_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    trial_packs_dispensed_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    clinical_notes TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'Signed' CHECK (status IN ('Draft', 'Signed', 'Follow_Up_Logged')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_patient_encounters_org ON patient_encounters (org_id, doctor_id, created_at DESC);
