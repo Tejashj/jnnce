@@ -1735,5 +1735,165 @@ class TestEnterpriseFeatures(unittest.TestCase):
             self.assertEqual(to_res.status_code, 504)
 
 
+    def test_groq_429_fallback_to_url_scraping(self) -> None:
+        """When Groq returns HTTP 429, discover_leads activates the DuckDuckGo URL-discovery
+        fallback: collects candidate URLs and scrapes each via Render's heuristic engine,
+        returning status='degraded' with real leads + a user-visible fallback_note."""
+        from unittest.mock import AsyncMock, patch
+
+        # ---- Arrange: sign up a fresh org with one rep ----
+        org_id = self.client.post(
+            "/api/auth/org-signup",
+            json={
+                "name": "FallbackTest Health",
+                "license_no": "DL-KA-2026-9999",
+                "firebase_id_token": "dev:uid-fallback:ops@fallback.in",
+            },
+        ).json()["org_id"]
+        headers = {"X-Org-ID": org_id}
+        self.client.post(
+            "/api/reps",
+            headers=headers,
+            json={
+                "name": "Rep Fallback",
+                "email": "rep@fallback.in",
+                "track": "MR_Rx",
+                "specialty": "Hospital",
+                "territory": "Bengaluru",
+                "max_capacity": 10,
+            },
+        )
+
+        post_calls: list[str] = []
+
+        async def _mock_post(url: str, json: dict | None = None, **kwargs: object) -> httpx.Response:  # type: ignore[name-defined]
+            post_calls.append(url)
+            if "/leads/discover" in url:
+                # Simulate Groq 429 — Render returns failed with 0 leads
+                return httpx.Response(
+                    200,
+                    json={
+                        "success": False,
+                        "status": "failed",
+                        "leads": [],
+                        "errors": [
+                            "Groq API rate limit exceeded (HTTP 429): Too Many Requests"
+                        ],
+                        "summary": {"mode": "autonomous", "leads_collected": 0},
+                    },
+                )
+            # /leads/scrape-url — heuristic engine succeeds with a full LeadRecord
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "status": "completed",
+                    "leads": [
+                        {
+                            "organization_name": "Fallback Hospital",
+                            "organization_type": "Hospital",
+                            "city": "Bengaluru",
+                            "state": "Karnataka",
+                            "country": "India",
+                            "website": "https://fallback-hospital.example.org",
+                            "classification": {
+                                "entity_type": "Hospital",
+                                "confidence": 0.80,
+                                "reason": "Heuristic",
+                            },
+                            "potential": {
+                                "overall_score": 70,
+                                "priority": "Medium",
+                                "direct_potential_score": 68,
+                                "network_potential_score": 72,
+                                "network_connections": [],
+                                "recommended_approach": "Call",
+                            },
+                            "assignment": {
+                                "representative_name": "Rep Fallback",
+                                "match_score": 85,
+                            },
+                            "next_action": {
+                                "action_type": "Call",
+                                "urgency": "Normal",
+                                "recommended_timing": "Within 2 days",
+                                "action_goal": "Intro call",
+                                "talking_point": "Hospital formulary",
+                            },
+                            "opportunity_prediction": {
+                                "conversion_score": 68,
+                                "conversion_category": "Potential Opportunity",
+                                "loss_risk": "Medium",
+                                "recommended_sales_focus": "Formulary",
+                                "explanation": "Good fit.",
+                            },
+                        }
+                    ],
+                    "summary": {"mode": "url_scraping", "leads_collected": 1},
+                },
+            )
+
+        class _MockAsyncClient:
+            def __init__(self, *args: object, **kwargs: object) -> None:
+                pass
+
+            async def __aenter__(self) -> "_MockAsyncClient":
+                return self
+
+            async def __aexit__(self, *args: object) -> None:
+                pass
+
+            async def get(self, *args: object, **kwargs: object) -> httpx.Response:
+                return httpx.Response(200, json={"status": "healthy"})
+
+            async def post(self, url: str, json: dict | None = None, **kwargs: object) -> httpx.Response:
+                return await _mock_post(url, json=json)
+
+        async def _mock_ddg(query: str, limit: int) -> list[str]:
+            return ["https://fallback-hospital.example.org"]
+
+        import httpx  # local import for Response construction above
+
+        with (
+            patch("backend.services.external_discovery_bridge.httpx.AsyncClient", _MockAsyncClient),
+            patch("backend.services.external_discovery_bridge.asyncio.sleep", new=AsyncMock()),
+            patch(
+                "backend.services.external_discovery_bridge._ddg_search_candidate_urls",
+                new=_mock_ddg,
+            ),
+        ):
+            res = self.client.post(
+                "/api/discovery/ai-search",
+                headers=headers,
+                json={
+                    "organization_type": "Hospitals",
+                    "location": "Bengaluru, India",
+                    "desired_number_of_leads": 1,
+                },
+            )
+
+        # ---- Assert ----
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+
+        # Must be degraded (not failed) because fallback succeeded
+        self.assertEqual(body["status"], "degraded", msg=f"Unexpected status: {body}")
+        self.assertTrue(body["degraded"], msg="`degraded` flag should be True")
+
+        # Must have exactly 1 fallback lead persisted into DualStore
+        self.assertEqual(body["count"], 1, msg=f"Expected 1 lead, got: {body.get('count')}")
+        self.assertEqual(body["leads"][0]["organization_name"], "Fallback Hospital")
+
+        # fallback_note must mention 429
+        fallback_note = body.get("fallback_note") or body.get("message") or ""
+        self.assertIn("429", fallback_note, msg="fallback_note should mention 429 rate limit")
+
+        # Confirm both /leads/discover AND /leads/scrape-url were called (429 triggered scrape)
+        discover_calls = [u for u in post_calls if "/leads/discover" in u]
+        scrape_calls = [u for u in post_calls if "/leads/scrape-url" in u]
+        self.assertGreaterEqual(len(discover_calls), 1, "Should have called /leads/discover")
+        self.assertGreaterEqual(len(scrape_calls), 1, "Should have called /leads/scrape-url as fallback")
+
+
 if __name__ == "__main__":
     unittest.main()

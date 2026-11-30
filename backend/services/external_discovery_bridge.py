@@ -23,7 +23,7 @@ import os
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import quote_plus, urlparse
 
 import httpx
 from fastapi import HTTPException
@@ -223,10 +223,111 @@ async def check_agent_status() -> dict[str, Any]:
     }
 
 
+# ---------------------------------------------------------------------------
+# DuckDuckGo URL-discovery fallback helpers
+# ---------------------------------------------------------------------------
+
+#: Domains excluded from fallback URL candidates (social, directories, non-clinical)
+_DDG_EXCLUDE_DOMAINS: frozenset[str] = frozenset(
+    {
+        "facebook", "linkedin", "justdial", "practo", "twitter", "instagram",
+        "youtube", "wikipedia", "healthgrades", "webmd", "makaan", "naukri",
+        "indiamart", "quora", "reddit", "glassdoor", "crunchbase", "zoominfo",
+        "yellowpages", "sulekha", "asklaila",
+    }
+)
+
+
+def _is_valid_candidate_url(url: str) -> bool:
+    """Return True only for valid https:// URLs that don't hit excluded domains."""
+    if not url.startswith("https://"):
+        return False
+    try:
+        host = urlparse(url).netloc.lower().lstrip("www.")
+    except Exception:
+        return False
+    if not host:
+        return False
+    return not any(excl in host for excl in _DDG_EXCLUDE_DOMAINS)
+
+
+async def _ddg_search_candidate_urls(query: str, limit: int) -> list[str]:
+    """Return up to *limit* unique valid https:// healthcare domain URLs via DuckDuckGo.
+
+    Tries the ``duckduckgo_search`` package first (sync → asyncio.to_thread).
+    Falls back to scraping ``https://html.duckduckgo.com/html/`` with httpx if
+    the package is unavailable.  Never raises; returns an empty list on failure.
+    """
+    candidates: list[str] = []
+
+    # --- Attempt 1: duckduckgo_search package (sync) -------------------------
+    try:
+        from duckduckgo_search import DDGS  # type: ignore[import-not-found]
+
+        def _sync_search() -> list[str]:
+            results: list[str] = []
+            with DDGS() as ddgs:
+                for hit in ddgs.text(query, max_results=limit * 4):
+                    href = hit.get("href") or hit.get("link") or ""
+                    if _is_valid_candidate_url(href) and href not in results:
+                        results.append(href)
+                        if len(results) >= limit:
+                            break
+            return results
+
+        candidates = await asyncio.to_thread(_sync_search)
+        logger.info("DDG package search returned %d candidate URLs for query '%s'", len(candidates), query[:60])
+        return candidates[:limit]
+
+    except (ImportError, ModuleNotFoundError):
+        logger.debug("duckduckgo_search not installed; falling back to httpx HTML DDG scrape.")
+    except Exception as exc:
+        logger.warning("DDG package search failed (%s); falling back to HTML scrape.", type(exc).__name__)
+
+    # --- Attempt 2: httpx HTML scrape of DuckDuckGo --------------------------
+    try:
+        encoded_q = quote_plus(query)
+        ddg_url = f"https://html.duckduckgo.com/html/?q={encoded_q}"
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(connect=10.0, read=20.0, write=10.0, pool=10.0),
+            follow_redirects=True,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; PharmaLeadBot/1.0)"},
+        ) as client:
+            resp = await client.get(ddg_url)
+        # Extract result__a href attributes which carry the real target URLs
+        raw_hrefs = re.findall(r'href="(https://[^"]+)"', resp.text)
+        seen: set[str] = set()
+        for href in raw_hrefs:
+            if _is_valid_candidate_url(href) and href not in seen:
+                seen.add(href)
+                candidates.append(href)
+                if len(candidates) >= limit:
+                    break
+        logger.info("DDG HTML scrape returned %d candidate URLs for query '%s'", len(candidates), query[:60])
+    except Exception as exc:
+        logger.warning("DDG HTML scrape also failed: %s", _sanitize_error_text(str(exc)))
+
+    return candidates[:limit]
+
+
+# ---------------------------------------------------------------------------
+# Core discovery / scrape functions
+# ---------------------------------------------------------------------------
+
+
 async def discover_leads(payload: dict[str, Any]) -> dict[str, Any]:
-    """Call POST {base}/leads/discover using the verified AutonomousDiscoveryRequest schema."""
+    """Call POST {base}/leads/discover using the verified AutonomousDiscoveryRequest schema.
+
+    If Render returns 0 leads together with an upstream Groq HTTP 429 rate-limit
+    error (or ``"status": "failed"``), automatically switches to a DuckDuckGo
+    URL-discovery fallback: collects candidate healthcare domains and passes them
+    sequentially through ``scrape_website(...)`` (Render heuristic engine, which
+    works even under Groq 429).  Returns ``"status": "degraded"`` with a clear
+    ``fallback_note`` explaining what happened.
+    """
     base_url = _get_base_url()
     url = f"{base_url}/leads/discover"
+    desired = max(1, min(25, int(payload.get("desired_number_of_leads", 5))))
     contract_payload = {
         "organization_type": str(payload.get("organization_type") or "Hospitals").strip(),
         "location": str(payload.get("location") or "Bengaluru, India").strip(),
@@ -235,9 +336,7 @@ async def discover_leads(payload: dict[str, Any]) -> dict[str, Any]:
             str(k).strip() for k in (payload.get("keywords") or []) if str(k).strip()
         ],
         "product_service_interest": str(payload.get("product_service_interest") or "").strip(),
-        "desired_number_of_leads": max(
-            1, min(25, int(payload.get("desired_number_of_leads", 5)))
-        ),
+        "desired_number_of_leads": desired,
     }
 
     resp = await _post_with_cold_start_retry(url, contract_payload, "AI Lead Discovery")
@@ -252,6 +351,68 @@ async def discover_leads(payload: dict[str, Any]) -> dict[str, Any]:
     data = resp.json()
     if not isinstance(data, dict):
         raise HTTPException(status_code=502, detail="Unexpected response shape from AI discovery service.")
+
+    # ------------------------------------------------------------------
+    # 429 / rate-limit fallback: DuckDuckGo URL collection + scrape loop
+    # ------------------------------------------------------------------
+    raw_records = data.get("leads") or []
+    upstream_errors: list[str] = [str(e) for e in (data.get("errors") or [])]
+    upstream_status = str(data.get("status") or "completed")
+
+    _is_rate_limited = any(
+        "429" in e or "rate" in e.lower() or "too many" in e.lower()
+        for e in upstream_errors
+    )
+    _should_fallback = (not raw_records) and (_is_rate_limited or upstream_status in ("failed", "degraded"))
+
+    if _should_fallback:
+        org_type = str(payload.get("organization_type") or "hospitals")
+        location = str(payload.get("location") or "India")
+        kws = " ".join(str(k) for k in (payload.get("keywords") or []))
+        query = f"{org_type} {location} {kws} official website".strip()
+
+        logger.warning(
+            "Groq rate-limit detected (status=%s, errors=%d); activating URL-discovery fallback "
+            "via DuckDuckGo for query: '%s'",
+            upstream_status, len(upstream_errors), query[:80],
+        )
+
+        candidate_urls = await _ddg_search_candidate_urls(query, desired)
+        fallback_leads: list[dict[str, Any]] = []
+        fallback_errors = list(upstream_errors)
+
+        for candidate_url in candidate_urls:
+            if len(fallback_leads) >= desired:
+                break
+            try:
+                scrape_result = await scrape_website({"url": candidate_url, "max_pages": 3})
+                scraped = scrape_result.get("leads") or []
+                fallback_leads.extend(scraped)
+                logger.info("Fallback scrape of %s yielded %d lead(s).", candidate_url, len(scraped))
+            except Exception as exc:
+                err_msg = f"Fallback scrape failed for {candidate_url}: {type(exc).__name__}"
+                fallback_errors.append(err_msg)
+                logger.warning(err_msg)
+
+        fallback_note = (
+            f"AI provider rate limit reached (HTTP 429) — used URL-discovery fallback via "
+            f"DuckDuckGo ({len(candidate_urls)} candidate domain(s) scraped via Render heuristic engine). "
+            "Wait 30 seconds then retry, or paste a specific hospital URL in Manual Website Scraper below."
+        )
+        return {
+            "success": bool(fallback_leads),
+            "status": "degraded",
+            "leads": fallback_leads[:desired],
+            "errors": fallback_errors,
+            "summary": {
+                "mode": "autonomous_fallback_url_discovery",
+                "leads_collected": len(fallback_leads[:desired]),
+                "candidate_urls_tried": len(candidate_urls),
+            },
+            "fallback_note": fallback_note,
+            "message": fallback_note,
+        }
+
     return data
 
 
@@ -791,7 +952,7 @@ def ingest_external_lead_records(
         "org_id": org_id,
         "status": status_str,
         "message": msg,
-        "degraded": status_str.lower() == "degraded",
+        "degraded": status_str.lower() in ("degraded", "failed") or bool(errors_list),
         "count": len(persisted_leads),
         "leads": persisted_leads,
         "summary": summary_obj if isinstance(summary_obj, dict) else {},

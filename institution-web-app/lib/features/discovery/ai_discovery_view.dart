@@ -39,6 +39,7 @@ class _AiDiscoveryViewState extends ConsumerState<AiDiscoveryView> {
   bool _degradedMode = false;
   String? _statusMessage;
   String? _errorBanner;
+  bool _errorBannerIsCritical = false; // true = red (failed), false = amber (degraded)
   List<Map<String, dynamic>> _discoveredLeads = [];
 
   static const _orgTypes = <String>[
@@ -146,6 +147,7 @@ class _AiDiscoveryViewState extends ConsumerState<AiDiscoveryView> {
       _degradedMode = false;
       _errorBanner = null;
       _statusMessage = null;
+      _errorBannerIsCritical = false;
     });
 
     try {
@@ -159,13 +161,49 @@ class _AiDiscoveryViewState extends ConsumerState<AiDiscoveryView> {
       final list = ((res['leads'] as List?) ?? [])
           .map((e) => Map<String, dynamic>.from(e as Map))
           .toList();
+
+      final resCount = list.length;
+      final resStatus = res['status']?.toString() ?? '';
+      final resErrors = (res['errors'] as List?)?.map((e) => e.toString()).toList() ?? [];
+      final resMessage = res['message']?.toString() ?? '';
+      final resFallbackNote = res['fallback_note']?.toString();
+      final isDegraded = res['degraded'] == true || resStatus.toLowerCase() == 'degraded';
+      final isFailed = resStatus.toLowerCase() == 'failed';
+
+      String? diagnosticBanner;
+      bool bannerIsCritical = false;
+
+      if (resCount == 0 || isFailed) {
+        final errorParts = <String>[
+          if (resMessage.isNotEmpty && resMessage != resFallbackNote) resMessage,
+          ...resErrors.take(3),
+          if (resFallbackNote != null && resFallbackNote.isNotEmpty) resFallbackNote,
+        ];
+        final detail = errorParts.join(' · ');
+        diagnosticBanner = detail.isNotEmpty
+            ? 'No leads returned — $detail'
+            : 'No leads discovered. If rate-limited (HTTP 429), wait 30 s or paste a specific hospital URL in Manual Website Scraper below.';
+        bannerIsCritical = isFailed;
+      } else if (isDegraded || resErrors.isNotEmpty) {
+        final noteParts = <String>[
+          if (resFallbackNote != null && resFallbackNote.isNotEmpty) resFallbackNote,
+          if (resMessage.isNotEmpty && resMessage != resFallbackNote) resMessage,
+          ...resErrors.take(2),
+        ];
+        diagnosticBanner = noteParts.isNotEmpty
+            ? noteParts.join(' · ')
+            : 'Degraded mode — results enriched via URL-discovery fallback due to upstream limits.';
+        bannerIsCritical = false;
+      }
+
       if (mounted) {
         setState(() {
           _hasRun = true;
-          _degradedMode = res['degraded'] == true ||
-              res['status']?.toString().toLowerCase() == 'degraded';
-          _statusMessage = res['message']?.toString();
+          _degradedMode = isDegraded;
+          _statusMessage = resMessage;
           _discoveredLeads = list;
+          _errorBanner = diagnosticBanner;
+          _errorBannerIsCritical = bannerIsCritical;
         });
       }
     } catch (e) {
@@ -173,6 +211,7 @@ class _AiDiscoveryViewState extends ConsumerState<AiDiscoveryView> {
         setState(() {
           _hasRun = true;
           _errorBanner = e.toString().replaceFirst('Exception: ', '');
+          _errorBannerIsCritical = true;
         });
       }
     } finally {
@@ -200,6 +239,7 @@ class _AiDiscoveryViewState extends ConsumerState<AiDiscoveryView> {
       _degradedMode = false;
       _errorBanner = null;
       _statusMessage = null;
+      _errorBannerIsCritical = false;
     });
 
     try {
@@ -211,13 +251,42 @@ class _AiDiscoveryViewState extends ConsumerState<AiDiscoveryView> {
       final list = ((res['leads'] as List?) ?? [])
           .map((e) => Map<String, dynamic>.from(e as Map))
           .toList();
+
+      final resCount = list.length;
+      final resStatus = res['status']?.toString() ?? '';
+      final resErrors = (res['errors'] as List?)?.map((e) => e.toString()).toList() ?? [];
+      final resMessage = res['message']?.toString() ?? '';
+      final isDegraded = res['degraded'] == true || resStatus.toLowerCase() == 'degraded';
+      final isFailed = resStatus.toLowerCase() == 'failed';
+
+      String? diagnosticBanner;
+      bool bannerIsCritical = false;
+
+      if (resCount == 0 || isFailed) {
+        final errorParts = <String>[
+          if (resMessage.isNotEmpty) resMessage,
+          ...resErrors.take(3),
+        ];
+        final detail = errorParts.join(' · ');
+        diagnosticBanner = detail.isNotEmpty
+            ? 'Scrape returned no leads — $detail'
+            : 'No leads extracted. The URL may be behind a login wall or the site returned no clinical data.';
+        bannerIsCritical = isFailed;
+      } else if (isDegraded || resErrors.isNotEmpty) {
+        diagnosticBanner = resMessage.isNotEmpty
+            ? resMessage
+            : 'Partial scrape — some pages could not be crawled.';
+        bannerIsCritical = false;
+      }
+
       if (mounted) {
         setState(() {
           _hasRun = true;
-          _degradedMode = res['degraded'] == true ||
-              res['status']?.toString().toLowerCase() == 'degraded';
-          _statusMessage = res['message']?.toString();
+          _degradedMode = isDegraded;
+          _statusMessage = resMessage;
           _discoveredLeads = list;
+          _errorBanner = diagnosticBanner;
+          _errorBannerIsCritical = bannerIsCritical;
         });
       }
     } catch (e) {
@@ -225,6 +294,7 @@ class _AiDiscoveryViewState extends ConsumerState<AiDiscoveryView> {
         setState(() {
           _hasRun = true;
           _errorBanner = e.toString().replaceFirst('Exception: ', '');
+          _errorBannerIsCritical = true;
         });
       }
     } finally {
@@ -373,15 +443,30 @@ class _AiDiscoveryViewState extends ConsumerState<AiDiscoveryView> {
         if (_errorBanner != null) ...[
           const SizedBox(height: 14),
           GlassCard(
-            borderColor: PharmaLeadColors.hotCritical,
+            borderColor: (_errorBannerIsCritical
+                    ? PharmaLeadColors.hotCritical
+                    : PharmaLeadColors.warmWarning)
+                .withValues(alpha: 0.7),
             child: Row(
               children: [
-                const Icon(Icons.error_outline, color: PharmaLeadColors.hotCritical),
+                Icon(
+                  _errorBannerIsCritical
+                      ? Icons.error_outline
+                      : Icons.warning_amber_outlined,
+                  color: _errorBannerIsCritical
+                      ? PharmaLeadColors.hotCritical
+                      : PharmaLeadColors.warmWarning,
+                ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
                     _errorBanner!,
-                    style: const TextStyle(color: PharmaLeadColors.hotCritical, fontSize: 12),
+                    style: TextStyle(
+                      color: _errorBannerIsCritical
+                          ? PharmaLeadColors.hotCritical
+                          : PharmaLeadColors.warmWarning,
+                      fontSize: 12,
+                    ),
                   ),
                 ),
               ],
