@@ -14,6 +14,28 @@ class WorkforceFailoverView extends ConsumerStatefulWidget {
 
 class _WorkforceFailoverViewState extends ConsumerState<WorkforceFailoverView> {
   String? _failoverBanner;
+  bool _rebalancing = false;
+
+  Future<void> _autoRebalanceWorkforce() async {
+    setState(() => _rebalancing = true);
+    try {
+      final res = await ref.read(institutionAppProvider.notifier).rebalanceWorkforce();
+      final reassigned = (res['reassigned_leads'] as List?) ?? [];
+      final summaryNames = reassigned
+          .take(3)
+          .map((e) => '${e['lead_name']} (${e['from_rep_name']} → ${e['to_rep_name']})')
+          .join('; ');
+      setState(() {
+        _failoverBanner = reassigned.isEmpty
+            ? (res['message']?.toString() ?? 'No overloaded or on-leave leads needed rebalancing.')
+            : '${res['message']} $summaryNames';
+      });
+    } catch (e) {
+      setState(() => _failoverBanner = 'Workforce rebalance failed: $e');
+    } finally {
+      if (mounted) setState(() => _rebalancing = false);
+    }
+  }
 
   Future<void> _toggleRep(Map<String, dynamic> rep, bool newAvailable) async {
     try {
@@ -319,10 +341,23 @@ class _WorkforceFailoverViewState extends ConsumerState<WorkforceFailoverView> {
           title: 'Sales Team & Leave (${reps.length} registered)',
           subtitle: 'Manage field reps, monitor capacity, and toggle availability to auto-reroute leads when someone is on leave.',
           accentColor: PharmaLeadColors.textSecondary,
-          trailing: FilledButton.icon(
-            onPressed: _showAddRepDialog,
-            icon: const Icon(Icons.person_add, size: 18),
-            label: const Text('Add Sales Rep'),
+          trailing: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: _rebalancing ? null : _autoRebalanceWorkforce,
+                icon: const Icon(Icons.balance_outlined, size: 18),
+                label: Text(_rebalancing
+                    ? 'Rebalancing...'
+                    : 'Auto-Rebalance Overloaded & On-Leave Reps'),
+              ),
+              FilledButton.icon(
+                onPressed: _showAddRepDialog,
+                icon: const Icon(Icons.person_add, size: 18),
+                label: const Text('Add Sales Rep'),
+              ),
+            ],
           ),
         ),
         const SizedBox(height: 14),

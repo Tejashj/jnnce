@@ -296,4 +296,92 @@ class InstitutionApiClient {
     );
     return Map<String, dynamic>.from(resp.data as Map);
   }
+
+  String _formatDiscoveryError(DioException e) {
+    final status = e.response?.statusCode;
+    final data = e.response?.data;
+    final detail = data is Map ? data['detail']?.toString() : data?.toString();
+    if (status == 400) {
+      return 'Security / SSRF Policy Violation (400): ${detail ?? "URL blocked by crawler policy."}';
+    }
+    if (status == 422) {
+      return 'Validation Error (422): ${detail ?? "Please verify all input fields."}';
+    }
+    if (status == 502 || status == 504) {
+      return 'PharmaLead AI Cloud is warming up or temporarily unreachable ($status): ${detail ?? "Initial cold start may take up to 45s. Please retry shortly."}';
+    }
+    return detail ?? (e.message ?? e.toString());
+  }
+
+  Future<Map<String, dynamic>> fetchDiscoveryAgentStatus() async {
+    final resp = await _dio.get('/api/discovery/agent-status');
+    return Map<String, dynamic>.from(resp.data as Map);
+  }
+
+  Future<Map<String, dynamic>> runAiLeadDiscovery({
+    required String organizationType,
+    required String location,
+    String industry = 'Pharmaceutical & Life Sciences',
+    List<String> keywords = const [],
+    String productServiceInterest = '',
+    int desiredNumberOfLeads = 5,
+  }) async {
+    try {
+      final resp = await _dio.post(
+        '/api/discovery/ai-search',
+        data: {
+          'organization_type': organizationType,
+          'location': location,
+          'industry': industry,
+          'keywords': keywords,
+          'product_service_interest': productServiceInterest,
+          'desired_number_of_leads': desiredNumberOfLeads,
+        },
+        options: Options(
+          receiveTimeout: const Duration(seconds: 130),
+          sendTimeout: const Duration(seconds: 30),
+        ),
+      );
+      return Map<String, dynamic>.from(resp.data as Map);
+    } on DioException catch (e) {
+      throw Exception(_formatDiscoveryError(e));
+    }
+  }
+
+  Future<Map<String, dynamic>> scrapeLeadWebsite({
+    required String url,
+    int maxPages = 5,
+    List<String> focusAreas = const [],
+  }) async {
+    try {
+      final resp = await _dio.post(
+        '/api/discovery/scrape-url',
+        data: {
+          'url': url,
+          'max_pages': maxPages,
+          'focus_areas': focusAreas,
+        },
+        options: Options(
+          receiveTimeout: const Duration(seconds: 130),
+          sendTimeout: const Duration(seconds: 30),
+        ),
+      );
+      return Map<String, dynamic>.from(resp.data as Map);
+    } on DioException catch (e) {
+      throw Exception(_formatDiscoveryError(e));
+    }
+  }
+
+  Future<Map<String, dynamic>> populateWorkspaceSampleData({String? doctorId}) async {
+    final resp = await _dio.post(
+      '/api/workspace/populate',
+      data: {if (doctorId != null && doctorId.isNotEmpty) 'doctor_id': doctorId},
+    );
+    return Map<String, dynamic>.from(resp.data as Map);
+  }
+
+  Future<Map<String, dynamic>> rebalanceWorkforce() async {
+    final resp = await _dio.post('/api/workforce/rebalance', data: {});
+    return Map<String, dynamic>.from(resp.data as Map);
+  }
 }

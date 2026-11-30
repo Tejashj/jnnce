@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/doctor_auth_provider.dart';
@@ -47,10 +48,15 @@ class _PatientConsultationViewState extends ConsumerState<PatientConsultationVie
   final TextEditingController _ongoingPickerCtrl = TextEditingController();
   final TextEditingController _notesCtrl = TextEditingController();
   final TextEditingController _medPickerCtrl = TextEditingController();
+  final TextEditingController _weightKgCtrl = TextEditingController(text: '60');
+  final TextEditingController _mgPerKgCtrl = TextEditingController(text: '10');
 
   bool _isPregnant = false;
   String _ageGroup = 'adult_18_64';
   String _selectedDose = '1 tablet';
+  String? _customCalculatedDose;
+  int _calcDosesPerDay = 2;
+  double _renalFactor = 1.0;
   String _selectedFreq = '1-0-0 (Once Morning)';
   int _selectedDurationDays = 14;
   String _selectedInstructions = 'After Food';
@@ -141,6 +147,8 @@ class _PatientConsultationViewState extends ConsumerState<PatientConsultationVie
     _ongoingPickerCtrl.dispose();
     _notesCtrl.dispose();
     _medPickerCtrl.dispose();
+    _weightKgCtrl.dispose();
+    _mgPerKgCtrl.dispose();
     super.dispose();
   }
 
@@ -431,14 +439,16 @@ class _PatientConsultationViewState extends ConsumerState<PatientConsultationVie
         'status': _followUpSourceId != null ? 'Follow_Up_Logged' : 'Signed',
       });
       final packs = (res['trial_packs_dispensed'] as List?) ?? [];
+      final encMap = Map<String, dynamic>.from((res['encounter'] as Map?) ?? {});
       if (mounted) {
         setState(() {
-          _followUpSourceId = res['encounter']?['encounter_id']?.toString();
+          _followUpSourceId = encMap['encounter_id']?.toString();
           _feedbackIsError = false;
           _feedbackBanner = packs.isNotEmpty
-              ? 'Signed & saved prescription (${res['encounter']?['encounter_id']}) and logged starter pack quota.'
-              : 'Signed & saved prescription (${res['encounter']?['encounter_id']}) cleanly.';
+              ? 'Signed & saved prescription (${encMap['encounter_id']}) and logged starter pack quota.'
+              : 'Signed & saved prescription (${encMap['encounter_id']}) cleanly.';
         });
+        await _showSignedRxSummaryDialog(state, encMap, packs);
       }
     } catch (e) {
       if (mounted) {
@@ -450,6 +460,118 @@ class _PatientConsultationViewState extends ConsumerState<PatientConsultationVie
     } finally {
       if (mounted) setState(() => _savingEncounter = false);
     }
+  }
+
+  Future<void> _showSignedRxSummaryDialog(
+    DoctorAppState state,
+    Map<String, dynamic> encounter,
+    List<dynamic> packs,
+  ) async {
+    final encId = encounter['encounter_id']?.toString() ?? 'SIGNED-RX';
+    final rxLines = _prescribedItems
+        .asMap()
+        .entries
+        .map(
+          (e) =>
+              '${e.key + 1}. ${e.value.name} (${e.value.skuCode ?? 'Formulary'}) — ${e.value.dose} | ${e.value.frequency} | ${e.value.durationDays} days | ${e.value.instructions}'
+              '${e.value.attachStarterPack ? ' [Starter Pack: ${e.value.starterPackCount}]' : ''}',
+        )
+        .join('\n');
+
+    final formattedText = [
+      'PHARMALEAD MD · SIGNED E-PRESCRIPTION ($encId)',
+      'Doctor: ${state.doctorName} · ${state.doctorHospital}',
+      'Patient Ref: ${_patientRefCtrl.text.trim()} · Age: ${_ageCtrl.text.trim()} yrs ($_ageGroup)${_isPregnant ? ' · Pregnant' : ''}',
+      'Vitals: BP ${_bpCtrl.text.trim()} | Pulse ${_pulseCtrl.text.trim()} | Temp ${_tempCtrl.text.trim()}',
+      'Diagnosis: ${_diagnosisCtrl.text.trim()}',
+      if (_selectedComorbidities.isNotEmpty)
+        'Comorbidities: ${_selectedComorbidities.join(', ')}',
+      '',
+      'Rx:',
+      rxLines,
+      if (_notesCtrl.text.trim().isNotEmpty) '\nClinical Notes: ${_notesCtrl.text.trim()}',
+    ].join('\n');
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: PharmaLeadColors.surfaceModal,
+        title: Row(
+          children: [
+            const Icon(Icons.verified, color: PharmaLeadColors.compliantGreen),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Signed E-Prescription ($encId)',
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 520,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Patient: ${_patientRefCtrl.text.trim()} (${_ageCtrl.text.trim()}y) · Diagnosis: ${_diagnosisCtrl.text.trim()}',
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Vitals: BP ${_bpCtrl.text.trim()} · Pulse ${_pulseCtrl.text.trim()} · Temp ${_tempCtrl.text.trim()}',
+                  style: const TextStyle(fontSize: 12, color: PharmaLeadColors.textSecondary),
+                ),
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: PharmaLeadColors.inputFill,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: PharmaLeadColors.hairlineBorder),
+                  ),
+                  child: SelectableText(
+                    formattedText,
+                    style: PharmaLeadTheme.numericStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+                if (packs.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  StatusBadge(
+                    label: '${packs.length} starter pack line(s) logged cleanly to quota',
+                    color: PharmaLeadColors.clinicalTealBright,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          OutlinedButton.icon(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: formattedText));
+              if (ctx.mounted) {
+                ScaffoldMessenger.of(ctx).showSnackBar(
+                  const SnackBar(content: Text('Copied formatted Rx to clipboard.')),
+                );
+              }
+            },
+            icon: const Icon(Icons.copy, size: 16),
+            label: const Text('Copy Formatted Rx'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Done'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _shareSolvedCase(DoctorAppState state) async {
@@ -1113,15 +1235,27 @@ class _PatientConsultationViewState extends ConsumerState<PatientConsultationVie
             Row(
               children: [
                 Expanded(
-                  child: DropdownButtonFormField<String>(
-                    isExpanded: true,
-                    initialValue: _selectedDose,
-                    decoration: const InputDecoration(labelText: 'Dose', isDense: true),
-                    items: _doseOptions
-                        .map((d) => DropdownMenuItem(value: d, child: Text(d)))
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) setState(() => _selectedDose = v);
+                  child: Builder(
+                    builder: (context) {
+                      final doseItems = <String>[
+                        ..._doseOptions,
+                        if (_customCalculatedDose != null &&
+                            !_doseOptions.contains(_customCalculatedDose))
+                          _customCalculatedDose!,
+                      ];
+                      final activeDose =
+                          doseItems.contains(_selectedDose) ? _selectedDose : doseItems.first;
+                      return DropdownButtonFormField<String>(
+                        isExpanded: true,
+                        initialValue: activeDose,
+                        decoration: const InputDecoration(labelText: 'Dose', isDense: true),
+                        items: doseItems
+                            .map((d) => DropdownMenuItem(value: d, child: Text(d)))
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) setState(() => _selectedDose = v);
+                        },
+                      );
                     },
                   ),
                 ),
@@ -1140,6 +1274,143 @@ class _PatientConsultationViewState extends ConsumerState<PatientConsultationVie
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 10),
+            GlassCard(
+              padding: EdgeInsets.zero,
+              borderColor: PharmaLeadColors.infoSky.withValues(alpha: 0.4),
+              child: Theme(
+                data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                child: ExpansionTile(
+                  tilePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                  childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                  leading: const Icon(
+                    Icons.calculate_outlined,
+                    size: 18,
+                    color: PharmaLeadColors.infoSky,
+                  ),
+                  title: const Text(
+                    'Dose Calculator (mg/kg & Renal eGFR)',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: Text(
+                    _selectedComorbidities.contains('Renal Impairment')
+                        ? 'Renal adjustment factor active (${(_renalFactor * 100).round()}%)'
+                        : 'Compute weight-based pediatric & renal-adjusted dose in 1 click',
+                    style: const TextStyle(fontSize: 11, color: PharmaLeadColors.textSecondary),
+                  ),
+                  children: [
+                    Builder(
+                      builder: (context) {
+                        final wt = double.tryParse(_weightKgCtrl.text.trim()) ?? 60.0;
+                        final mgKg = double.tryParse(_mgPerKgCtrl.text.trim()) ?? 10.0;
+                        final perDoseMg = (wt * mgKg * _renalFactor);
+                        final dailyMg = perDoseMg * _calcDosesPerDay;
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    controller: _weightKgCtrl,
+                                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                    onChanged: (_) => setState(() {}),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Weight (kg)',
+                                      isDense: true,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: TextField(
+                                    controller: _mgPerKgCtrl,
+                                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                    onChanged: (_) => setState(() {}),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Target mg/kg',
+                                      isDense: true,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: DropdownButtonFormField<int>(
+                                    isExpanded: true,
+                                    initialValue: _calcDosesPerDay,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Doses/Day',
+                                      isDense: true,
+                                    ),
+                                    items: const [
+                                      DropdownMenuItem(value: 1, child: Text('1x / day')),
+                                      DropdownMenuItem(value: 2, child: Text('2x / day')),
+                                      DropdownMenuItem(value: 3, child: Text('3x / day')),
+                                    ],
+                                    onChanged: (v) {
+                                      if (v != null) setState(() => _calcDosesPerDay = v);
+                                    },
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: DropdownButtonFormField<double>(
+                                    isExpanded: true,
+                                    initialValue: _renalFactor,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Renal eGFR Factor',
+                                      isDense: true,
+                                    ),
+                                    items: const [
+                                      DropdownMenuItem(
+                                          value: 1.0, child: Text('Normal eGFR >60 (100%)')),
+                                      DropdownMenuItem(
+                                          value: 0.75, child: Text('Mild CKD 45-60 (75%)')),
+                                      DropdownMenuItem(
+                                          value: 0.5, child: Text('Moderate CKD 30-45 (50%)')),
+                                      DropdownMenuItem(
+                                          value: 0.25, child: Text('Severe CKD <30 (25%)')),
+                                    ],
+                                    onChanged: (v) {
+                                      if (v != null) setState(() => _renalFactor = v);
+                                    },
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                FilledButton.tonalIcon(
+                                  onPressed: () {
+                                    final calcLabel = '${perDoseMg.toStringAsFixed(0)} mg';
+                                    setState(() {
+                                      _customCalculatedDose = calcLabel;
+                                      _selectedDose = calcLabel;
+                                      if (_calcDosesPerDay == 1) {
+                                        _selectedFreq = '1-0-0 (Once Morning)';
+                                      } else if (_calcDosesPerDay == 2) {
+                                        _selectedFreq = '1-0-1 (Twice Daily)';
+                                      } else {
+                                        _selectedFreq = '1-1-1 (Thrice Daily)';
+                                      }
+                                    });
+                                  },
+                                  icon: const Icon(Icons.bolt, size: 16),
+                                  label: Text(
+                                    'Use ${perDoseMg.toStringAsFixed(0)} mg (${dailyMg.toStringAsFixed(0)} mg/d)',
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
             ),
             const SizedBox(height: 10),
             Row(

@@ -57,6 +57,12 @@ from backend.services.drug_safety_engine import (
     evaluate_medicine_safety,
     register_and_evaluate_product,
 )
+from backend.services.external_discovery_bridge import (
+    check_agent_status as check_external_discovery_status,
+    discover_leads as call_external_discover_leads,
+    ingest_external_lead_records,
+    scrape_website as call_external_scrape_website,
+)
 from backend.services.inventory_engine import create_medicine_batch, get_inventory_status
 from backend.services.rag_copilot import (
     answer_natural_language_bi,
@@ -69,8 +75,10 @@ from backend.services.routing_engine import (
     assign_best_rep,
     override_rep_assignment,
     process_pharmacy_stockout,
+    rebalance_workforce,
     toggle_rep_availability,
 )
+from backend.services.workspace_seeder import seed_rich_workspace_data
 
 DEFAULT_TENANT_ID = "11111111-1111-4111-8111-111111111111"
 DEFAULT_ORG_ID = "org_default_pharma"
@@ -339,6 +347,28 @@ class StageUpdateRequest(BaseModel):
     estimated_value_inr: float = 50000.0
     stall_risk: str = Field("Low", pattern="^(Low|Medium|High)$")
     next_best_action: str | None = None
+
+
+class DiscoveryAiSearchRequest(BaseModel):
+    tenant_id: str = DEFAULT_TENANT_ID
+    organization_type: str = "Hospitals"
+    location: str = "Bengaluru, India"
+    industry: str = "Pharmaceutical & Life Sciences"
+    keywords: list[str] = Field(default_factory=list)
+    product_service_interest: str = ""
+    desired_number_of_leads: int = Field(5, ge=1, le=25)
+
+
+class DiscoveryScrapeUrlRequest(BaseModel):
+    tenant_id: str = DEFAULT_TENANT_ID
+    url: str
+    max_pages: int = Field(5, ge=1, le=15)
+    focus_areas: list[str] = Field(default_factory=list)
+
+
+class WorkspacePopulateRequest(BaseModel):
+    tenant_id: str = DEFAULT_TENANT_ID
+    doctor_id: str | None = None
 
 
 class LeadRejectRequest(BaseModel):
@@ -2537,3 +2567,98 @@ def copilot_briefing(req: CopilotBriefingRequest) -> dict[str, Any]:
     if req.mode == "otc_pitch":
         return generate_otc_trade_pitch(product, req.lead_name)
     return generate_objection_handling(product, req.objection, req.language)
+
+
+def _require_registered_org_scope(
+    store: DualStore,
+    x_org_id: str | None,
+) -> tuple[str, str]:
+    """Validate `X-Org-ID` strictly against `organizations` in DualStore before external discovery."""
+    explicit_org = (x_org_id or "").strip()
+    if not explicit_org:
+        raise HTTPException(
+            status_code=403,
+            detail="Missing X-Org-ID header. Discovery & scraping require a registered organization.",
+        )
+    org_row = store.get_organization(explicit_org)
+    if org_row is None:
+        raise HTTPException(
+            status_code=403,
+            detail=f"Organization '{explicit_org}' is not registered or unauthorized.",
+        )
+    return org_row["org_id"], org_row["tenant_id"]
+
+
+@app.get("/api/discovery/agent-status")
+async def get_discovery_agent_status(
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    store = get_store()
+    resolved_org, _ = _require_registered_org_scope(store, x_org_id)
+    status = await check_external_discovery_status()
+    return {"org_id": resolved_org, **status}
+
+
+@app.post("/api/discovery/ai-search")
+async def discovery_ai_search(
+    req: DiscoveryAiSearchRequest,
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    store = get_store()
+    resolved_org, resolved_tenant = _require_registered_org_scope(store, x_org_id)
+    upstream = await call_external_discover_leads(req.model_dump())
+    return ingest_external_lead_records(
+        store=store,
+        upstream_response=upstream,
+        org_id=resolved_org,
+        tenant_id=resolved_tenant,
+        source_mode="External_6Agent_AI_Discovery",
+        fallback_org_type=req.organization_type,
+        fallback_location=req.location,
+        product_service_interest=req.product_service_interest,
+    )
+
+
+@app.post("/api/discovery/scrape-url")
+async def discovery_scrape_url(
+    req: DiscoveryScrapeUrlRequest,
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    store = get_store()
+    resolved_org, resolved_tenant = _require_registered_org_scope(store, x_org_id)
+    upstream = await call_external_scrape_website(req.model_dump())
+    return ingest_external_lead_records(
+        store=store,
+        upstream_response=upstream,
+        org_id=resolved_org,
+        tenant_id=resolved_tenant,
+        source_mode="External_6Agent_URL_Scraper",
+        product_service_interest=", ".join(req.focus_areas) if req.focus_areas else None,
+    )
+
+
+@app.post("/api/workspace/populate")
+def populate_workspace_sample_data(
+    req: WorkspacePopulateRequest | None = None,
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    store = get_store()
+    body = req or WorkspacePopulateRequest()
+    resolved_org, resolved_tenant, _ = _resolve_scope(
+        store, x_org_id, body.tenant_id, ensure_tenant=True
+    )
+    return seed_rich_workspace_data(
+        store=store,
+        org_id=resolved_org,
+        doctor_id=body.doctor_id,
+        tenant_id=resolved_tenant,
+    )
+
+
+@app.post("/api/workforce/rebalance")
+def workforce_rebalance(
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    store = get_store()
+    resolved_org, resolved_tenant, _ = _resolve_scope(store, x_org_id, DEFAULT_TENANT_ID)
+    return rebalance_workforce(store=store, org_id=resolved_org, tenant_id=resolved_tenant)

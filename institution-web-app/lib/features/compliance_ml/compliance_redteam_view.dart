@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/institution_auth_provider.dart';
+import '../../services/csv_downloader.dart';
 import '../../theme/pharmalead_theme.dart';
 import '../../theme/pharmalead_widgets.dart';
 
@@ -58,6 +59,33 @@ class _ComplianceRedTeamViewState extends ConsumerState<ComplianceRedTeamView> {
   Future<void> _reviewLog(String logId, String decision) async {
     await ref.read(apiClientProvider).reviewComplianceLog(logId, decision);
     await ref.read(institutionAppProvider.notifier).refreshManagerData();
+  }
+
+  Future<void> _downloadComplianceCsv(List<Map<String, dynamic>> logs) async {
+    String esc(dynamic v) => '"${(v ?? '').toString().replaceAll('"', '""')}"';
+    final buf = StringBuffer()
+      ..writeln('id,regulation_cited,approval_status,violated_rules,original_draft,audit_hash,created_at');
+    for (final log in logs) {
+      buf.writeln(
+        [
+          esc(log['id']),
+          esc(log['regulation_cited']),
+          esc(log['approval_status']),
+          esc(((log['violated_rules'] as List?) ?? []).join('; ')),
+          esc(log['original_draft']),
+          esc(log['audit_hash']),
+          esc(log['created_at']),
+        ].join(','),
+      );
+    }
+    await downloadCsvFile('pharmalead_compliance_audit_logs.csv', buf.toString());
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Exported ${logs.length} compliance audit log(s) to CSV.'),
+        ),
+      );
+    }
   }
 
   @override
@@ -194,6 +222,11 @@ class _ComplianceRedTeamViewState extends ConsumerState<ComplianceRedTeamView> {
                 icon: Icons.verified_user_outlined,
                 title: 'HUMAN-IN-THE-LOOP COMPLIANCE QUEUE (${logs.length})',
                 accentColor: PharmaLeadColors.clinicalTealBright,
+                trailing: OutlinedButton.icon(
+                  onPressed: logs.isEmpty ? null : () => _downloadComplianceCsv(logs),
+                  icon: const Icon(Icons.download_outlined, size: 16),
+                  label: const Text('Download CSV'),
+                ),
               ),
               const SizedBox(height: 12),
               ...logs.take(8).map((log) {

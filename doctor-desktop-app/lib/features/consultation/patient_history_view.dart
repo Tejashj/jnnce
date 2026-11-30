@@ -78,6 +78,23 @@ class _PatientHistoryViewState extends ConsumerState<PatientHistoryView> {
               final ongoing = ((enc['ongoing_medications_json'] as List?) ?? [])
                   .map((e) => e.toString())
                   .toList();
+              final comorbs = ((enc['comorbidities_json'] as List?) ?? [])
+                  .map((e) => e.toString())
+                  .where((s) => s.isNotEmpty)
+                  .toList();
+              final vitals = Map<String, dynamic>.from((enc['vitals_json'] as Map?) ?? {});
+              final dispensedList = (enc['trial_packs_dispensed_json'] as List?) ?? [];
+              var totalStarterPacks = 0;
+              for (final d in dispensedList) {
+                if (d is Map) {
+                  totalStarterPacks += (d['packs'] as num?)?.toInt() ?? 0;
+                }
+              }
+              if (totalStarterPacks == 0) {
+                for (final r in rxItems) {
+                  totalStarterPacks += (r['trial_pack_packs'] as num?)?.toInt() ?? 0;
+                }
+              }
               final firstRx = rxItems.isNotEmpty ? rxItems.first : <String, dynamic>{};
 
               return GlassCard(
@@ -93,6 +110,13 @@ class _PatientHistoryViewState extends ConsumerState<PatientHistoryView> {
                             style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
                           ),
                         ),
+                        if (totalStarterPacks > 0) ...[
+                          StatusBadge(
+                            label: '$totalStarterPacks Starter Pack(s)',
+                            color: PharmaLeadColors.signalOrange,
+                          ),
+                          const SizedBox(width: 6),
+                        ],
                         StatusBadge(
                           label: enc['status']?.toString() ?? 'Signed',
                           color: PharmaLeadColors.compliantGreen,
@@ -108,6 +132,36 @@ class _PatientHistoryViewState extends ConsumerState<PatientHistoryView> {
                         color: PharmaLeadColors.textSecondary,
                       ),
                     ),
+                    if (vitals.isNotEmpty || comorbs.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          if (vitals['bp'] != null)
+                            StatusBadge(
+                              label: 'BP ${vitals['bp']}',
+                              color: PharmaLeadColors.infoSky,
+                            ),
+                          if (vitals['pulse'] != null)
+                            StatusBadge(
+                              label: 'Pulse ${vitals['pulse']}',
+                              color: PharmaLeadColors.infoSky,
+                            ),
+                          if (vitals['temp'] != null)
+                            StatusBadge(
+                              label: 'Temp ${vitals['temp']}',
+                              color: PharmaLeadColors.infoSky,
+                            ),
+                          ...comorbs.map(
+                            (c) => StatusBadge(
+                              label: c,
+                              color: PharmaLeadColors.warmWarning,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                     if (rxItems.isNotEmpty) ...[
                       const SizedBox(height: 8),
                       Wrap(
@@ -125,9 +179,18 @@ class _PatientHistoryViewState extends ConsumerState<PatientHistoryView> {
                     ],
                     if (alerts.isNotEmpty) ...[
                       const SizedBox(height: 8),
-                      Text(
-                        '${alerts.length} safety/interaction note(s) logged during this visit.',
-                        style: const TextStyle(fontSize: 11, color: PharmaLeadColors.warmWarning),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: alerts
+                            .map(
+                              (al) => StatusBadge(
+                                label:
+                                    'DDI ${al['severity'] ?? 'Warn'}: ${al['title'] ?? 'Review'}',
+                                color: PharmaLeadColors.hotCritical,
+                              ),
+                            )
+                            .toList(),
                       ),
                     ],
                     const SizedBox(height: 12),
@@ -135,6 +198,14 @@ class _PatientHistoryViewState extends ConsumerState<PatientHistoryView> {
                       spacing: 8,
                       runSpacing: 8,
                       children: [
+                        FilledButton.icon(
+                          onPressed: () {
+                            final clone = Map<String, dynamic>.from(enc)..remove('encounter_id');
+                            ref.read(doctorAppProvider.notifier).openEncounterFollowUp(clone);
+                          },
+                          icon: const Icon(Icons.edit_note_outlined, size: 16),
+                          label: const Text('Load into Consultation Pad'),
+                        ),
                         FilledButton.tonalIcon(
                           onPressed: () =>
                               ref.read(doctorAppProvider.notifier).openEncounterFollowUp(enc),

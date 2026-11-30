@@ -21,6 +21,10 @@ class _DoctorDrugSafetyViewState extends ConsumerState<DoctorDrugSafetyView> {
   String? _medA;
   String? _medB;
   String? _medC;
+  String? _compareLeftId;
+  String? _compareRightId;
+  Map<String, dynamic>? _compareDdiResult;
+  bool _comparingPair = false;
   String _interactionAgeGroup = 'adult_18_64';
   bool _interactionPregnant = false;
   final Set<String> _interactionComorbidities = {};
@@ -72,6 +76,67 @@ class _DoctorDrugSafetyViewState extends ConsumerState<DoctorDrugSafetyView> {
     } finally {
       if (mounted) setState(() => _checkingInteraction = false);
     }
+  }
+
+  Future<void> _compareTwoProducts(
+    ClinicalProductItem left,
+    ClinicalProductItem right,
+  ) async {
+    setState(() => _comparingPair = true);
+    try {
+      final res = await ref.read(doctorAppProvider.notifier).checkInteractions(
+            medicines: [left.name, right.name],
+            ageGroup: _interactionAgeGroup,
+            isPregnant: _interactionPregnant,
+            comorbidities: _interactionComorbidities.toList(),
+          );
+      if (mounted) setState(() => _compareDdiResult = res);
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _comparingPair = false);
+    }
+  }
+
+  Widget _buildComparisonColumn(ClinicalProductItem p) {
+    String badgeStatus(String cohort) {
+      final raw = p.ageGroupSuitability[cohort];
+      if (raw is Map) return raw['status']?.toString() ?? 'Safe';
+      return 'Safe';
+    }
+
+    final schedule = p.isControlledSedative
+        ? 'Schedule H1 / Controlled'
+        : (p.rxRequired ? 'Rx (Schedule H)' : 'OTC');
+
+    return GlassCard(
+      padding: const EdgeInsets.all(12),
+      borderColor: _verdictColor(p.safetyVerdict).withValues(alpha: 0.45),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('${p.name} (${p.skuCode})',
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 4),
+          Text(
+            p.composition.isNotEmpty ? p.composition : p.therapeuticCategory,
+            style: const TextStyle(fontSize: 11, color: PharmaLeadColors.infoSky),
+          ),
+          const SizedBox(height: 8),
+          StatusBadge(label: schedule),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              _buildAgeBadge('pediatric_0_12', badgeStatus('pediatric_0_12')),
+              _buildAgeBadge('adult_18_64', badgeStatus('adult_18_64')),
+              _buildAgeBadge('geriatric_65_plus', badgeStatus('geriatric_65_plus')),
+              _buildAgeBadge('pregnancy', badgeStatus('pregnancy')),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 
   Color _verdictColor(String verdict) {
@@ -474,6 +539,120 @@ class _DoctorDrugSafetyViewState extends ConsumerState<DoctorDrugSafetyView> {
           ),
 
           const SizedBox(height: 18),
+          if (state.products.length >= 2)
+            Builder(
+              builder: (context) {
+                final prods = state.products;
+                final left = prods.any((p) => p.id == _compareLeftId)
+                    ? prods.firstWhere((p) => p.id == _compareLeftId)
+                    : prods.first;
+                final right = prods.any((p) => p.id == _compareRightId)
+                    ? prods.firstWhere((p) => p.id == _compareRightId)
+                    : prods[1];
+                final pairAlerts = ((_compareDdiResult?['alerts'] as List?) ?? [])
+                    .map((e) => Map<String, dynamic>.from(e as Map))
+                    .toList();
+
+                return GlassCard(
+                  margin: const EdgeInsets.only(bottom: 18),
+                  borderColor: PharmaLeadColors.clinicalTeal.withValues(alpha: 0.45),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SectionHeader(
+                        icon: Icons.balance_outlined,
+                        title: 'Compare Two Medicines Side-by-Side',
+                        subtitle:
+                            'Compare active ingredients, schedule classification, cohort safety, and direct pair interaction.',
+                        accentColor: PharmaLeadColors.clinicalTealBright,
+                        trailing: FilledButton.tonalIcon(
+                          onPressed: _comparingPair ? null : () => _compareTwoProducts(left, right),
+                          icon: const Icon(Icons.compare_arrows, size: 16),
+                          label: Text(_comparingPair ? 'Checking...' : 'Check Direct Interaction'),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              isExpanded: true,
+                              initialValue: left.id,
+                              decoration: const InputDecoration(
+                                labelText: 'Compare Medicine 1',
+                                isDense: true,
+                              ),
+                              items: prods
+                                  .map((p) => DropdownMenuItem(
+                                        value: p.id,
+                                        child: Text('${p.name} (${p.skuCode})'),
+                                      ))
+                                  .toList(),
+                              onChanged: (v) => setState(() {
+                                _compareLeftId = v;
+                                _compareDdiResult = null;
+                              }),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              isExpanded: true,
+                              initialValue: right.id,
+                              decoration: const InputDecoration(
+                                labelText: 'Compare Medicine 2',
+                                isDense: true,
+                              ),
+                              items: prods
+                                  .map((p) => DropdownMenuItem(
+                                        value: p.id,
+                                        child: Text('${p.name} (${p.skuCode})'),
+                                      ))
+                                  .toList(),
+                              onChanged: (v) => setState(() {
+                                _compareRightId = v;
+                                _compareDdiResult = null;
+                              }),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: _buildComparisonColumn(left)),
+                          const SizedBox(width: 12),
+                          Expanded(child: _buildComparisonColumn(right)),
+                        ],
+                      ),
+                      if (_compareDdiResult != null) ...[
+                        const SizedBox(height: 10),
+                        GlassCard(
+                          padding: const EdgeInsets.all(10),
+                          borderColor: pairAlerts.isEmpty
+                              ? PharmaLeadColors.compliantGreen
+                              : PharmaLeadColors.warmWarning,
+                          child: Text(
+                            pairAlerts.isEmpty
+                                ? 'Direct Interaction Status: ${_compareDdiResult!['safety_summary']}'
+                                : 'Direct Interaction Status: ${pairAlerts.map((a) => '${a['title']} (${a['severity']})').join(' · ')}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: pairAlerts.isEmpty
+                                  ? PharmaLeadColors.compliantGreen
+                                  : PharmaLeadColors.warmWarning,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                );
+              },
+            ),
+
           Row(
             children: [
               Expanded(

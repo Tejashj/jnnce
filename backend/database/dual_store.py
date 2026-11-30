@@ -140,6 +140,7 @@ CREATE TABLE IF NOT EXISTS leads (
     assigned_rep_id TEXT REFERENCES sales_reps(id) ON DELETE SET NULL,
     sla_deadline_at TEXT,
     sla_breached INTEGER NOT NULL DEFAULT 0,
+    enrichment_json TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -439,7 +440,7 @@ _JSON_ARRAY_FIELDS = {
     "interaction_alerts_json",
     "trial_packs_dispensed_json",
 }
-_JSON_DICT_FIELDS = {"age_group_suitability", "metadata_json", "vitals_json"}
+_JSON_DICT_FIELDS = {"age_group_suitability", "metadata_json", "vitals_json", "enrichment_json"}
 _BOOL_FIELDS = {
     "is_active",
     "is_available",
@@ -573,7 +574,10 @@ class DualStore:
                 ("firebase_uid", "TEXT"),
                 ("phone", "TEXT"),
             ],
-            "leads": [("org_id", "TEXT NOT NULL DEFAULT 'org_default_pharma'")],
+            "leads": [
+                ("org_id", "TEXT NOT NULL DEFAULT 'org_default_pharma'"),
+                ("enrichment_json", "TEXT NOT NULL DEFAULT '{}'"),
+            ],
             "compliance_logs": [("org_id", "TEXT NOT NULL DEFAULT 'org_default_pharma'")],
             "product_catalog": [
                 ("org_id", "TEXT NOT NULL DEFAULT 'org_default_pharma'"),
@@ -1003,6 +1007,7 @@ class DualStore:
                 "assigned_rep_id": saved.get("assigned_rep_id"),
                 "sla_deadline_at": saved.get("sla_deadline_at"),
                 "sla_breached": saved.get("sla_breached", False),
+                "enrichment_json": saved.get("enrichment_json") or {},
                 "updated_at": saved.get("updated_at", now),
             },
         )

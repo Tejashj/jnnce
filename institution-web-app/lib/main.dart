@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'auth/institution_auth_provider.dart';
@@ -7,6 +8,7 @@ import 'features/command_center/command_center_view.dart';
 import 'features/command_center/kol_stockout_view.dart';
 import 'features/compliance_ml/compliance_redteam_view.dart';
 import 'features/compliance_ml/model_governance_view.dart';
+import 'features/discovery/ai_discovery_view.dart';
 import 'features/pipeline/pipeline_manager_view.dart';
 import 'features/safety_inventory/product_inventory_view.dart';
 import 'features/workforce/workforce_failover_view.dart';
@@ -42,6 +44,7 @@ class InstitutionWebShell extends ConsumerStatefulWidget {
 
 class _InstitutionWebShellState extends ConsumerState<InstitutionWebShell> {
   int _navIndex = 0;
+  bool _populatingSampleData = false;
 
   @override
   void initState() {
@@ -49,6 +52,42 @@ class _InstitutionWebShellState extends ConsumerState<InstitutionWebShell> {
     Future.microtask(() async {
       await ref.read(institutionAppProvider.notifier).initialize();
     });
+  }
+
+  Future<void> _copyOrgCode(InstitutionAppState state) async {
+    final code = (state.orgCode != null && state.orgCode!.isNotEmpty)
+        ? state.orgCode!
+        : state.activeOrgId;
+    await Clipboard.setData(ClipboardData(text: code));
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Copied org code "$code" to clipboard.')),
+      );
+    }
+  }
+
+  Future<void> _populateSampleWorkspace() async {
+    setState(() => _populatingSampleData = true);
+    try {
+      final res = await ref.read(institutionAppProvider.notifier).populateWorkspaceSampleData();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Populated workspace: ${res['reps_ready']} reps, ${res['products_ready']} medicines, ${res['leads_total']} leads, ${res['encounters_added']} new encounters.',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Populate sample data error: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _populatingSampleData = false);
+    }
   }
 
   Future<void> _openApiSettingsDialog() async {
@@ -145,6 +184,7 @@ class _InstitutionWebShellState extends ConsumerState<InstitutionWebShell> {
     const managerViews = <Widget>[
       CommandCenterView(),
       PipelineManagerView(),
+      AiDiscoveryView(),
       ProductInventoryView(),
       KolStockoutView(),
       WorkforceFailoverView(),
@@ -167,33 +207,76 @@ class _InstitutionWebShellState extends ConsumerState<InstitutionWebShell> {
                 ),
                 const SizedBox(width: 10),
                 Flexible(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: PharmaLeadColors.clinicalTeal.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(
-                        color: PharmaLeadColors.clinicalTeal.withValues(alpha: 0.45),
-                      ),
-                    ),
-                    child: Text(
-                      state.orgCode != null && state.orgCode!.isNotEmpty
-                          ? '${state.activeOrgName} (${state.orgCode})'
-                          : state.activeOrgName,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: PharmaLeadColors.clinicalTealBright,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: () => _copyOrgCode(state),
+                    child: Tooltip(
+                      message: 'Click to copy Org Code for Doctor/Rep sign-in',
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: PharmaLeadColors.clinicalTeal.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: PharmaLeadColors.clinicalTeal.withValues(alpha: 0.45),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                state.orgCode != null && state.orgCode!.isNotEmpty
+                                    ? '${state.activeOrgName} (${state.orgCode})'
+                                    : state.activeOrgName,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: PharmaLeadColors.clinicalTealBright,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            const Icon(
+                              Icons.copy,
+                              size: 12,
+                              color: PharmaLeadColors.clinicalTealBright,
+                            ),
+                            const SizedBox(width: 3),
+                            const Text(
+                              'Copy Code',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: PharmaLeadColors.clinicalTealBright,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
                 const SizedBox(width: 10),
-                if (constraints.maxWidth >= 900) _buildInfraPill(state),
+                if (constraints.maxWidth >= 1340) _buildInfraPill(state),
               ],
             ),
             actions: [
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+                child: FilledButton.tonalIcon(
+                  onPressed: _populatingSampleData ? null : _populateSampleWorkspace,
+                  icon: Icon(
+                    _populatingSampleData ? Icons.sync : Icons.dataset_outlined,
+                    size: 16,
+                  ),
+                  label: Text(
+                    _populatingSampleData ? 'Populating...' : 'Populate Sample Data',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+              ),
               IconButton(
                 tooltip: 'Refresh Telemetry',
                 onPressed: () => ref.read(institutionAppProvider.notifier).refreshData(),
@@ -229,6 +312,11 @@ class _InstitutionWebShellState extends ConsumerState<InstitutionWebShell> {
                     icon: Icon(Icons.layers_outlined),
                     selectedIcon: Icon(Icons.layers, color: PharmaLeadColors.clinicalTealBright),
                     label: Text('Leads & Pipeline'),
+                  ),
+                  NavigationRailDestination(
+                    icon: Icon(Icons.travel_explore_outlined),
+                    selectedIcon: Icon(Icons.travel_explore, color: PharmaLeadColors.clinicalTealBright),
+                    label: Text('AI Lead Discovery'),
                   ),
                   NavigationRailDestination(
                     icon: Icon(Icons.medication_outlined),

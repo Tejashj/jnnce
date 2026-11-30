@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
 enum RepRoleProfile {
@@ -37,6 +38,7 @@ class LeadItem {
   final String? assignedRepName;
   final String? productInterest;
   final int ytdSamplesUsed;
+  final Map<String, dynamic> enrichmentJson;
 
   const LeadItem({
     required this.id,
@@ -63,6 +65,7 @@ class LeadItem {
     this.assignedRepName,
     this.productInterest,
     this.ytdSamplesUsed = 0,
+    this.enrichmentJson = const {},
   });
 
   bool get isRx => trackType == 'Rx';
@@ -71,6 +74,17 @@ class LeadItem {
       organizationType == 'Hospital' ||
       organizationType == 'Clinic' ||
       organizationType == 'Diagnostic_Lab';
+
+  static Map<String, dynamic> _parseEnrichment(dynamic raw) {
+    if (raw is Map) return Map<String, dynamic>.from(raw);
+    if (raw is String && raw.trim().startsWith('{')) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) return Map<String, dynamic>.from(decoded);
+      } catch (_) {}
+    }
+    return const {};
+  }
 
   factory LeadItem.fromJson(Map<String, dynamic> json) {
     return LeadItem(
@@ -98,6 +112,7 @@ class LeadItem {
       assignedRepName: json['assigned_rep_name']?.toString(),
       productInterest: json['product_interest']?.toString(),
       ytdSamplesUsed: (json['ytd_samples_used'] as num?)?.toInt() ?? 0,
+      enrichmentJson: _parseEnrichment(json['enrichment_json']),
     );
   }
 
@@ -126,6 +141,7 @@ class LeadItem {
         'assigned_rep_name': assignedRepName,
         'product_interest': productInterest,
         'ytd_samples_used': ytdSamplesUsed,
+        'enrichment_json': enrichmentJson,
       };
 }
 

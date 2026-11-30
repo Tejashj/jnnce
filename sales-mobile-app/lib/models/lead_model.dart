@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
 enum RepRoleProfile {
@@ -40,6 +41,7 @@ class LeadItem {
   final double? xgboostScore;
   final double? neuralNetScore;
   final double? ensembleConfidence;
+  final Map<String, dynamic> enrichmentJson;
 
   const LeadItem({
     required this.id,
@@ -69,6 +71,7 @@ class LeadItem {
     this.xgboostScore,
     this.neuralNetScore,
     this.ensembleConfidence,
+    this.enrichmentJson = const {},
   });
 
   bool get isRx => trackType == 'Rx';
@@ -77,6 +80,17 @@ class LeadItem {
       organizationType == 'Hospital' ||
       organizationType == 'Clinic' ||
       organizationType == 'Diagnostic_Lab';
+
+  static Map<String, dynamic> _parseEnrichment(dynamic raw) {
+    if (raw is Map) return Map<String, dynamic>.from(raw);
+    if (raw is String && raw.trim().startsWith('{')) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) return Map<String, dynamic>.from(decoded);
+      } catch (_) {}
+    }
+    return const {};
+  }
 
   factory LeadItem.fromJson(Map<String, dynamic> json) {
     return LeadItem(
@@ -107,6 +121,7 @@ class LeadItem {
       xgboostScore: (json['xgboost_score'] as num?)?.toDouble(),
       neuralNetScore: (json['neural_net_score'] as num?)?.toDouble(),
       ensembleConfidence: (json['ensemble_confidence'] as num?)?.toDouble(),
+      enrichmentJson: _parseEnrichment(json['enrichment_json']),
     );
   }
 
@@ -135,6 +150,7 @@ class LeadItem {
         'assigned_rep_name': assignedRepName,
         'product_interest': productInterest,
         'ytd_samples_used': ytdSamplesUsed,
+        'enrichment_json': enrichmentJson,
       };
 }
 

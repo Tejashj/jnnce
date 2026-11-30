@@ -18,6 +18,13 @@ class _StubInstitutionNotifier extends InstitutionAppNotifier {
 
   @override
   Future<void> refreshData() async {}
+
+  @override
+  Future<Map<String, dynamic>> fetchDiscoveryStatus() async => const {
+        'online': false,
+        'status': 'offline',
+        'llm_provider': 'offline',
+      };
 }
 
 void main() {
@@ -64,7 +71,7 @@ void main() {
     expect(find.text('Create Organization Workspace'), findsOneWidget);
   });
 
-  testWidgets('InstitutionWebShell renders 7 manager navigation items exclusively', (
+  testWidgets('InstitutionWebShell renders 8 manager navigation items exclusively', (
     WidgetTester tester,
   ) async {
     tester.view.physicalSize = const Size(1280, 800);
@@ -91,6 +98,7 @@ void main() {
 
     expect(find.text('Overview'), findsOneWidget);
     expect(find.text('Leads & Pipeline'), findsOneWidget);
+    expect(find.text('AI Lead Discovery'), findsOneWidget);
     expect(find.text('Medicines & Stock'), findsOneWidget);
     expect(find.text('Hospital Network & Alerts'), findsOneWidget);
     expect(find.text('Sales Team & Leave'), findsOneWidget);

@@ -1207,6 +1207,533 @@ class TestEnterpriseFeatures(unittest.TestCase):
         self.assertIn("pharmalead_encounters_total", metrics.text)
         self.assertIn("pharmalead_ml_roc_auc", metrics.text)
 
+    def test_external_six_agent_discovery_and_scraper_bridge(self) -> None:
+        from unittest.mock import patch
+        import httpx
+
+        org = self.client.post(
+            "/api/auth/org-signup",
+            json={
+                "name": "BridgeBio Pharma",
+                "license_no": "DL-KA-2026-9911",
+                "firebase_id_token": "dev:uid-bridge-01:ops@bridgebio.in",
+            },
+        ).json()
+        org_id = org["org_id"]
+        headers = {"X-Org-ID": org_id}
+
+        # Register real active Rx & OTC reps for Agent 4 reconciliation
+        rx_rep = self.client.post(
+            "/api/reps",
+            headers=headers,
+            json={
+                "name": "Vikram Malhotra",
+                "email": "vikram@bridgebio.in",
+                "track": "MR_Rx",
+                "specialty": "Cardiology, Oncology",
+                "territory": "Bengaluru, India",
+                "latitude": 12.9716,
+                "longitude": 77.5946,
+                "max_capacity": 15,
+            },
+        ).json()["rep"]
+        otc_rep = self.client.post(
+            "/api/reps",
+            headers=headers,
+            json={
+                "name": "Arjun Verma",
+                "email": "arjun@bridgebio.in",
+                "track": "Trade_OTC",
+                "specialty": "Pharmacy, Distributor",
+                "territory": "Bengaluru, India",
+                "latitude": 12.9716,
+                "longitude": 77.5946,
+                "max_capacity": 18,
+            },
+        ).json()["rep"]
+
+        full_six_agent_payload = {
+            "status": "ok",
+            "leads": [
+                {
+                    "organization_name": "Manipal Comprehensive Oncology",
+                    "website": "https://www.manipalhospitals.com",
+                    "location": "Bengaluru, India",
+                    "public_contact_person": None,
+                    "designation": None,
+                    "business_email": None,
+                    "business_phone": None,
+                    "services": ["Radiation Oncology", "Clinical Trials"],
+                    "departments": ["Oncology", "Cardiology"],
+                    "network_connections": [
+                        {"entity": "Manipal Academy", "relationship": "Academic Partner"}
+                    ],
+                    "source_urls": ["https://www.manipalhospitals.com/oncology"],
+                    "data_completeness_score": 82.0,
+                    "classification": {
+                        "entity_type": "Hospital",
+                        "confidence": 0.94,
+                        "evidence": ["Tertiary oncology beds", "Clinical research unit"],
+                    },
+                    "potential": {
+                        "overall_score": 88.0,
+                        "direct_score": 84.0,
+                        "network_score": 92.0,
+                        "priority": "High",
+                        "identified_opportunities": ["Biologics formulary addition"],
+                        "recommended_approach": "Schedule Medical Affairs scientific briefing",
+                    },
+                    "assignment": {
+                        "assigned_rep_name": "Unregistered Upstream Rep",
+                        "match_score": 91.0,
+                        "reasoning": ["Strong oncology overlap"],
+                    },
+                    "next_action": {
+                        "action_type": "Schedule Meeting",
+                        "urgency": "High",
+                        "recommended_timing": "Within 4 hours",
+                        "action_goal": "Present oncology cold-chain data",
+                        "talking_point": "Zero temperature excursions verified by FEFO ledger.",
+                        "research_tasks": ["Verify formulary committee schedule"],
+                    },
+                    "opportunity_prediction": {
+                        "conversion_score": 86.0,
+                        "conversion_category": "High Likelihood",
+                        "loss_risk": "Low",
+                        "positive_factors": ["High oncology patient volume"],
+                        "risk_factors": ["Committee review takes 14 days"],
+                        "recommended_sales_focus": "Emphasize peer clinical outcomes",
+                        "explanation": "Strong alignment between tertiary oncology unit and portfolio.",
+                    },
+                },
+                {
+                    "organization_name": "MedPlus Wholesale Hub",
+                    "website": "https://www.medplusmart.com",
+                    "location": "Bengaluru, India",
+                    "public_contact_person": "Ramesh Nair",
+                    "designation": "Procurement Head",
+                    "business_email": "buy@medplusmart.com",
+                    "business_phone": "+919845000111",
+                    "classification": {"entity_type": "Pharmacy", "confidence": 0.91},
+                    "potential": {"overall_score": 72.0, "priority": "Medium"},
+                    "assignment": {"assigned_rep_name": "Arjun Verma", "match_score": 89.0},
+                    "next_action": {"action_type": "Call", "action_goal": "Pitch OTC stock slab"},
+                    "opportunity_prediction": {"conversion_score": 74.0, "loss_risk": "Medium"},
+                },
+            ],
+        }
+
+        class _MockAsyncClient:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, exc_type, exc, tb):
+                return False
+
+            async def get(self, url, **kwargs):
+                return httpx.Response(
+                    200,
+                    json={"status": "online", "llm_provider": "groq", "groq_active": True},
+                )
+
+            async def post(self, url, json=None, **kwargs):
+                if url.endswith("/leads/discover"):
+                    return httpx.Response(200, json=full_six_agent_payload)
+                if url.endswith("/leads/scrape-url"):
+                    target_url = (json or {}).get("url", "")
+                    if "127.0.0.1" in target_url or "169.254" in target_url:
+                        return httpx.Response(
+                            400,
+                            json={"detail": "SSRF blocked: private/loopback IP rejected."},
+                        )
+                    if "bad-url" in target_url:
+                        return httpx.Response(
+                            422,
+                            json={"detail": "Invalid URL format provided to scraper."},
+                        )
+                    return httpx.Response(
+                        200,
+                        json={
+                            "status": "degraded",
+                            "message": "LLM quota exceeded; heuristic fallback used.",
+                            "leads": [
+                                {
+                                    "organization_name": "St. John Clinic",
+                                    "website": target_url,
+                                    "location": "Bengaluru, India",
+                                    "public_contact_person": None,
+                                    "classification": {"entity_type": "Clinic"},
+                                    "potential": {"overall_score": 60.0, "priority": "Low"},
+                                    "next_action": {"action_type": "Research First"},
+                                    "opportunity_prediction": {
+                                        "conversion_score": 48.0,
+                                        "loss_risk": "High",
+                                    },
+                                }
+                            ],
+                        },
+                    )
+                return httpx.Response(404, json={"detail": "Not found"})
+
+        with patch("backend.services.external_discovery_bridge.httpx.AsyncClient", _MockAsyncClient):
+            status_resp = self.client.get("/api/discovery/agent-status", headers=headers)
+            self.assertEqual(status_resp.status_code, 200)
+            self.assertTrue(status_resp.json()["online"])
+            self.assertEqual(status_resp.json()["llm_provider"], "groq")
+
+            ai_resp = self.client.post(
+                "/api/discovery/ai-search",
+                headers=headers,
+                json={
+                    "organization_type": "Hospitals",
+                    "location": "Bengaluru, India",
+                    "keywords": ["Oncology"],
+                    "product_service_interest": "Biologics",
+                    "desired_number_of_leads": 5,
+                },
+            )
+            self.assertEqual(ai_resp.status_code, 200)
+            ai_body = ai_resp.json()
+            self.assertEqual(ai_body["count"], 2)
+
+            hosp = ai_body["leads"][0]
+            pharm = ai_body["leads"][1]
+            self.assertEqual(hosp["track_type"], "Rx")
+            self.assertEqual(hosp["priority"], "Hot")
+            self.assertEqual(hosp["assigned_rep_id"], rx_rep["id"])
+            self.assertIsNone(hosp["enrichment_json"]["public_contact_person"])
+            self.assertEqual(
+                hosp["enrichment_json"]["next_action"]["action_type"],
+                "Schedule Meeting",
+            )
+            self.assertIn("blended_conversion_score", hosp["enrichment_json"]["opportunity_prediction"])
+
+            self.assertEqual(pharm["track_type"], "OTC")
+            self.assertEqual(pharm["priority"], "Warm")
+            self.assertEqual(pharm["assigned_rep_id"], otc_rep["id"])
+
+            # Verify persisted in DualStore list_leads
+            listed = self.client.get("/api/leads", headers=headers).json()["leads"]
+            self.assertGreaterEqual(len(listed), 2)
+            self.assertTrue(any(l.get("enrichment_json", {}).get("next_action") for l in listed))
+
+            # Degraded scrape response
+            degraded = self.client.post(
+                "/api/discovery/scrape-url",
+                headers=headers,
+                json={"url": "https://stjohns.in", "max_pages": 3, "focus_areas": ["contact"]},
+            )
+            self.assertEqual(degraded.status_code, 200)
+            self.assertTrue(degraded.json()["degraded"])
+            self.assertEqual(degraded.json()["leads"][0]["priority"], "Cold")
+
+            # 400 SSRF forwarding
+            ssrf = self.client.post(
+                "/api/discovery/scrape-url",
+                headers=headers,
+                json={"url": "http://127.0.0.1:8000/admin", "max_pages": 1},
+            )
+            self.assertEqual(ssrf.status_code, 400)
+            self.assertIn("SSRF", ssrf.json()["detail"])
+
+            # 422 validation forwarding
+            bad_url = self.client.post(
+                "/api/discovery/scrape-url",
+                headers=headers,
+                json={"url": "http://bad-url.invalid", "max_pages": 1},
+            )
+            self.assertEqual(bad_url.status_code, 422)
+
+    def test_workspace_populate_and_workforce_rebalance(self) -> None:
+        org = self.client.post(
+            "/api/auth/org-signup",
+            json={
+                "name": "PopulateHealth Labs",
+                "license_no": "DL-KA-2026-4455",
+                "firebase_id_token": "dev:uid-pop-01:admin@populatehealth.in",
+            },
+        ).json()
+        org_id = org["org_id"]
+        headers = {"X-Org-ID": org_id}
+
+        pop1 = self.client.post("/api/workspace/populate", headers=headers, json={})
+        self.assertEqual(pop1.status_code, 200)
+        b1 = pop1.json()
+        self.assertEqual(b1["reps_ready"], 7)
+        self.assertEqual(b1["products_ready"], 8)
+        self.assertEqual(b1["batches_added"], 6)
+        self.assertEqual(b1["leads_total"], 12)
+        self.assertEqual(b1["clinical_cases_added"], 6)
+        self.assertEqual(b1["encounters_added"], 6)
+
+        # Verify idempotency when triggered a second time
+        pop2 = self.client.post("/api/workspace/populate", headers=headers, json={})
+        self.assertEqual(pop2.status_code, 200)
+        self.assertEqual(pop2.json()["batches_added"], 0)
+        self.assertEqual(pop2.json()["encounters_added"], 0)
+
+        # Verify 6-agent enrichment is attached on seeded leads
+        leads = self.client.get("/api/leads", headers=headers).json()["leads"]
+        self.assertEqual(len(leads), 12)
+        self.assertTrue(all(bool(l.get("enrichment_json", {}).get("next_action")) for l in leads))
+
+        # Rebalance should move leads away from Unavailable (Rohan Mehra) & full-cap (Ananya Roy)
+        reb = self.client.post("/api/workforce/rebalance", headers=headers)
+        self.assertEqual(reb.status_code, 200)
+        reb_body = reb.json()
+        self.assertGreaterEqual(reb_body["reassigned_count"], 2)
+        from_names = {item["from_rep_name"] for item in reb_body["reassigned_leads"]}
+        self.assertIn("Rohan Mehra", from_names)
+        self.assertIn("Ananya Roy", from_names)
+
+    def test_render_cloud_url_retry_dedup_and_tenant_isolation(self) -> None:
+        from unittest.mock import AsyncMock, patch
+        import os
+        import httpx
+
+        from backend.services.external_discovery_bridge import (
+            _get_base_url,
+            _normalize_base_url,
+        )
+
+        # 1. URL & /api/v1 normalization checks
+        self.assertEqual(
+            _normalize_base_url("https://jnnce-2qb1.onrender.com"),
+            "https://jnnce-2qb1.onrender.com/api/v1",
+        )
+        self.assertEqual(
+            _normalize_base_url("https://jnnce-2qb1.onrender.com/"),
+            "https://jnnce-2qb1.onrender.com/api/v1",
+        )
+        self.assertEqual(
+            _normalize_base_url("https://jnnce-2qb1.onrender.com/api/v1"),
+            "https://jnnce-2qb1.onrender.com/api/v1",
+        )
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("PHARMALEAD_AI_BASE_URL", None)
+            os.environ.pop("EXTERNAL_DISCOVERY_AGENT_URL", None)
+            self.assertEqual(_get_base_url(), "https://jnnce-2qb1.onrender.com/api/v1")
+
+        # 2. Missing / invalid X-Org-ID enforcement
+        no_org = self.client.get("/api/discovery/agent-status")
+        self.assertEqual(no_org.status_code, 403)
+        bad_org = self.client.post(
+            "/api/discovery/scrape-url",
+            headers={"X-Org-ID": "org_does_not_exist_999"},
+            json={"url": "https://bbh.org.in/", "max_pages": 2},
+        )
+        self.assertEqual(bad_org.status_code, 403)
+
+        # Register two isolated tenants A & B
+        org_a = self.client.post(
+            "/api/auth/org-signup",
+            json={
+                "name": "TenantAlpha Care",
+                "license_no": "DL-KA-2026-1001",
+                "firebase_id_token": "dev:uid-alpha:ops@alpha.in",
+            },
+        ).json()["org_id"]
+        org_b = self.client.post(
+            "/api/auth/org-signup",
+            json={
+                "name": "TenantBeta Health",
+                "license_no": "DL-MH-2026-2002",
+                "firebase_id_token": "dev:uid-beta:ops@beta.in",
+            },
+        ).json()["org_id"]
+
+        rep_a = self.client.post(
+            "/api/reps",
+            headers={"X-Org-ID": org_a},
+            json={
+                "name": "Rep Alpha",
+                "email": "rep@alpha.in",
+                "track": "MR_Rx",
+                "specialty": "Cardiology, General_Medicine",
+                "territory": "Bengaluru, Karnataka",
+                "max_capacity": 10,
+            },
+        ).json()["rep"]
+
+        call_state = {"post_calls": 0, "mode": "retry_then_succeed"}
+
+        class _RetryMockClient:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, exc_type, exc, tb):
+                return False
+
+            async def get(self, url, **kwargs):
+                return httpx.Response(
+                    200,
+                    json={"status": "healthy", "active_llm_provider": "groq"},
+                )
+
+            async def post(self, url, json=None, **kwargs):
+                call_state["post_calls"] += 1
+                mode = call_state["mode"]
+                if mode == "always_timeout":
+                    raise httpx.ReadTimeout("Simulated Render cold-start timeout")
+                if mode == "retry_then_succeed" and call_state["post_calls"] == 1:
+                    return httpx.Response(503, json={"detail": "Service warming up"})
+                if mode == "empty_payload":
+                    return httpx.Response(200, json={"success": True, "status": "completed", "leads": []})
+                if mode == "incomplete_payload":
+                    return httpx.Response(
+                        200,
+                        json={
+                            "success": True,
+                            "status": "completed",
+                            "leads": [
+                                {
+                                    "organization_name": "Minimal Clinic",
+                                    "organization_type": "Clinic",
+                                    "city": "Bengaluru",
+                                }
+                            ],
+                        },
+                    )
+                # Full Render contract response (with potential.network_connections & assignment.representative_name)
+                return httpx.Response(
+                    200,
+                    json={
+                        "success": True,
+                        "status": "completed",
+                        "leads": [
+                            {
+                                "organization_name": "Bangalore Baptist Hospital",
+                                "organization_type": "Hospital",
+                                "website": "https://www.bbh.org.in/",
+                                "public_contact_person": None,
+                                "business_email": "info@bbh.org.in",
+                                "city": "Bengaluru",
+                                "state": "Karnataka",
+                                "country": "India",
+                                "services": ["Cardiology", "Critical Care"],
+                                "departments": ["Cardiology", "Oncology"],
+                                "data_completeness_score": 0.86,
+                                "classification": {
+                                    "entity_type": "Hospital",
+                                    "entity_subtype": "Multi-Specialty Hospital",
+                                    "confidence": 0.95,
+                                    "reason": "Hospital departments verified",
+                                },
+                                "potential": {
+                                    "overall_score": 85,
+                                    "priority": "High",
+                                    "direct_potential_score": 82,
+                                    "network_potential_score": 88,
+                                    "network_connections": [
+                                        {
+                                            "entity_name": "CMC Vellore Network",
+                                            "relationship_type": "Academic",
+                                            "evidence": "Listed clinical training affiliation",
+                                            "verified": True,
+                                        }
+                                    ],
+                                    "recommended_approach": "Schedule Cardiology presentation",
+                                },
+                                "assignment": {
+                                    "assigned": True,
+                                    "representative_name": "Rep Alpha",
+                                    "match_score": 90,
+                                    "assignment_explanation": "Territory match Bengaluru",
+                                },
+                                "next_action": {
+                                    "action_type": "Call",
+                                    "urgency": "High",
+                                    "recommended_timing": "Within 24 hours",
+                                    "action_goal": "Connect with Cardiology HOD",
+                                    "talking_point": "Share Cardiology adherence metrics",
+                                },
+                                "opportunity_prediction": {
+                                    "conversion_score": 82,
+                                    "conversion_category": "Likely to Convert",
+                                    "loss_risk": "Low",
+                                    "recommended_sales_focus": "Cardiology formulary",
+                                    "explanation": "Strong fit across specialist departments.",
+                                },
+                            }
+                        ],
+                    },
+                )
+
+        with patch("backend.services.external_discovery_bridge.httpx.AsyncClient", _RetryMockClient), patch(
+            "backend.services.external_discovery_bridge.asyncio.sleep", new=AsyncMock()
+        ):
+            # Render cold-start 503 retry -> succeeds on attempt 2
+            res1 = self.client.post(
+                "/api/discovery/scrape-url",
+                headers={"X-Org-ID": org_a},
+                json={"url": "https://bbh.org.in/", "max_pages": 2},
+            )
+            self.assertEqual(res1.status_code, 200)
+            self.assertEqual(call_state["post_calls"], 2)
+            lead1 = res1.json()["leads"][0]
+            self.assertEqual(lead1["deduplication_action"], "created_new")
+            self.assertEqual(lead1["assigned_rep_id"], rep_a["id"])
+            self.assertEqual(lead1["enrichment_json"]["data_completeness_score"], 86.0)
+
+            # Re-scraping same website in same org deduplicates & updates existing lead (same ID, no extra rep workload)
+            call_state["mode"] = "succeed"
+            res2 = self.client.post(
+                "/api/discovery/scrape-url",
+                headers={"X-Org-ID": org_a},
+                json={"url": "https://bbh.org.in/cardiology", "max_pages": 2},
+            )
+            self.assertEqual(res2.status_code, 200)
+            lead2 = res2.json()["leads"][0]
+            self.assertEqual(lead2["deduplication_action"], "updated_existing")
+            self.assertEqual(lead2["id"], lead1["id"])
+            org_a_leads = self.client.get("/api/leads", headers={"X-Org-ID": org_a}).json()["leads"]
+            self.assertEqual(len(org_a_leads), 1)
+
+            # Tenant B scraping the same hospital creates its own isolated lead record
+            res_b = self.client.post(
+                "/api/discovery/scrape-url",
+                headers={"X-Org-ID": org_b},
+                json={"url": "https://bbh.org.in/", "max_pages": 2},
+            )
+            self.assertEqual(res_b.status_code, 200)
+            self.assertEqual(res_b.json()["leads"][0]["deduplication_action"], "created_new")
+            self.assertNotEqual(res_b.json()["leads"][0]["id"], lead1["id"])
+
+            # Empty results handled cleanly
+            call_state["mode"] = "empty_payload"
+            empty_res = self.client.post(
+                "/api/discovery/ai-search",
+                headers={"X-Org-ID": org_a},
+                json={"organization_type": "Hospitals", "location": "Bengaluru, India", "desired_number_of_leads": 3},
+            )
+            self.assertEqual(empty_res.status_code, 200)
+            self.assertEqual(empty_res.json()["count"], 0)
+
+            # Incomplete minimal LeadRecord handled cleanly without crashing
+            call_state["mode"] = "incomplete_payload"
+            inc_res = self.client.post(
+                "/api/discovery/ai-search",
+                headers={"X-Org-ID": org_a},
+                json={"organization_type": "Clinics", "location": "Bengaluru, India", "desired_number_of_leads": 1},
+            )
+            self.assertEqual(inc_res.status_code, 200)
+            self.assertEqual(inc_res.json()["count"], 1)
+
+            # Double timeout returns clean 504 without crashing FastAPI
+            call_state["mode"] = "always_timeout"
+            to_res = self.client.post(
+                "/api/discovery/scrape-url",
+                headers={"X-Org-ID": org_a},
+                json={"url": "https://slow-hospital.example.org", "max_pages": 2},
+            )
+            self.assertEqual(to_res.status_code, 504)
+
 
 if __name__ == "__main__":
     unittest.main()

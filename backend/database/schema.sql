@@ -116,6 +116,7 @@ CREATE TABLE IF NOT EXISTS leads (
     assigned_rep_id UUID REFERENCES sales_reps(id) ON DELETE SET NULL,
     sla_deadline_at TIMESTAMPTZ,
     sla_breached BOOLEAN NOT NULL DEFAULT FALSE,
+    enrichment_json JSONB NOT NULL DEFAULT '{}'::jsonb,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

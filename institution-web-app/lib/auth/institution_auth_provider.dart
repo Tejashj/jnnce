@@ -359,6 +359,56 @@ class InstitutionAppNotifier extends StateNotifier<InstitutionAppState> {
     return res;
   }
 
+  Future<Map<String, dynamic>> fetchDiscoveryStatus() async {
+    return _api.fetchDiscoveryAgentStatus();
+  }
+
+  Future<Map<String, dynamic>> runAiDiscovery({
+    required String organizationType,
+    required String location,
+    String industry = 'Pharmaceutical & Life Sciences',
+    List<String> keywords = const [],
+    String productServiceInterest = '',
+    int desiredNumberOfLeads = 5,
+  }) async {
+    final res = await _api.runAiLeadDiscovery(
+      organizationType: organizationType,
+      location: location,
+      industry: industry,
+      keywords: keywords,
+      productServiceInterest: productServiceInterest,
+      desiredNumberOfLeads: desiredNumberOfLeads,
+    );
+    await refreshData();
+    return res;
+  }
+
+  Future<Map<String, dynamic>> scrapeWebsite({
+    required String url,
+    int maxPages = 5,
+    List<String> focusAreas = const [],
+  }) async {
+    final res = await _api.scrapeLeadWebsite(
+      url: url,
+      maxPages: maxPages,
+      focusAreas: focusAreas,
+    );
+    await refreshData();
+    return res;
+  }
+
+  Future<Map<String, dynamic>> populateWorkspaceSampleData() async {
+    final res = await _api.populateWorkspaceSampleData();
+    await refreshData();
+    return res;
+  }
+
+  Future<Map<String, dynamic>> rebalanceWorkforce() async {
+    final res = await _api.rebalanceWorkforce();
+    await refreshData();
+    return res;
+  }
+
   Future<Map<String, dynamic>> registerMedicineProduct(Map<String, dynamic> payload) async {
     final res = await _api.registerProduct(payload);
     state = state.copyWith(latestSafetyRegistration: res);

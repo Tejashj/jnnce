@@ -18,6 +18,7 @@ class _TerritoryScreenState extends ConsumerState<TerritoryScreen> {
   String _trackFilter = 'All';
   String _priorityFilter = 'All';
   String? _quickAddBanner;
+  final Map<String, String> _checkedInVisits = {};
 
   static const _cityHubs = <String, (double, double)>{
     'Bengaluru Central': (12.9716, 77.5946),
@@ -251,6 +252,25 @@ class _TerritoryScreenState extends ConsumerState<TerritoryScreen> {
     }
   }
 
+  Future<void> _checkInLead(LeadItem lead, RepAppNotifier notifier) async {
+    final now = DateTime.now();
+    final hh = now.hour.toString().padLeft(2, '0');
+    final mm = now.minute.toString().padLeft(2, '0');
+    final ts = '$hh:$mm';
+    setState(() {
+      _checkedInVisits[lead.id] = ts;
+      _quickAddBanner = 'Checked in at ${lead.fullName} ($ts). Logging GPS visit...';
+    });
+    final msg = await notifier.submitOrQueueVoiceDebrief(
+      leadId: lead.id,
+      transcript: '1-Tap Beat Route Check-In at ${lead.organizationName} ($ts).',
+      language: 'en',
+    );
+    if (mounted) {
+      setState(() => _quickAddBanner = 'Visited ${lead.fullName} at $ts · $msg');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(repAppProvider);
@@ -259,6 +279,11 @@ class _TerritoryScreenState extends ConsumerState<TerritoryScreen> {
     final leads = baseLeads.where((l) => _priorityFilter == 'All' || l.priority == _priorityFilter).toList()
       ..sort((a, b) => b.mlScore.compareTo(a.mlScore));
     final nearbyStockouts = state.nearbyStockouts2km;
+    final visitedCount = leads.where((l) => _checkedInVisits.containsKey(l.id)).length;
+    final remainingCount = (leads.length - visitedCount).clamp(0, leads.length);
+    final hotCount = leads.where((l) => l.priority == 'Hot').length;
+    final warmCount = leads.where((l) => l.priority == 'Warm').length;
+    final coldCount = leads.where((l) => l.priority == 'Cold').length;
 
     return RefreshIndicator(
       color: PharmaLeadColors.clinicalTeal,
@@ -276,6 +301,47 @@ class _TerritoryScreenState extends ConsumerState<TerritoryScreen> {
                 style: const TextStyle(color: PharmaLeadColors.clinicalTealBright, fontSize: 12),
               ),
             ),
+          GlassCard(
+            margin: const EdgeInsets.only(bottom: 12),
+            borderColor: PharmaLeadColors.clinicalTeal.withValues(alpha: 0.55),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SectionHeader(
+                  icon: Icons.route_outlined,
+                  title: "Today's Beat Route",
+                  subtitle: '$visitedCount visited · $remainingCount stops remaining today',
+                  accentColor: PharmaLeadColors.clinicalTealBright,
+                  trailing: StatusBadge(
+                    label: '$visitedCount / ${leads.length} Done',
+                    color: visitedCount > 0
+                        ? PharmaLeadColors.compliantGreen
+                        : PharmaLeadColors.infoSky,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(999),
+                  child: LinearProgressIndicator(
+                    minHeight: 7,
+                    value: leads.isEmpty ? 0.0 : (visitedCount / leads.length).clamp(0.0, 1.0),
+                    backgroundColor: PharmaLeadColors.inputFill,
+                    color: PharmaLeadColors.compliantGreen,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    StatusBadge(label: 'Hot: $hotCount', color: PharmaLeadColors.hotCritical),
+                    StatusBadge(label: 'Warm: $warmCount', color: PharmaLeadColors.warmWarning),
+                    StatusBadge(label: 'Cold: $coldCount', color: PharmaLeadColors.coldMuted),
+                  ],
+                ),
+              ],
+            ),
+          ),
           Wrap(
             spacing: 10,
             runSpacing: 10,
@@ -325,9 +391,24 @@ class _TerritoryScreenState extends ConsumerState<TerritoryScreen> {
                   subtitle: state.repTerritory.isNotEmpty
                       ? 'Showing your assigned leads in ${state.repTerritory}.'
                       : 'Filter doctor visits (Rx) and pharmacy visits (OTC).',
-                  trailing: FilledButton.icon(
+                  trailing: TextButton.icon(
+                    onPressed: notifier.refreshGpsCoordinates,
+                    icon: const Icon(Icons.refresh, size: 14),
+                    label: Text(
+                      '${state.currentLat.toStringAsFixed(2)}, ${state.currentLng.toStringAsFixed(2)}',
+                      style: PharmaLeadTheme.numericStyle(
+                        fontSize: 11,
+                        color: PharmaLeadColors.clinicalTealBright,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
                     onPressed: () => _openQuickAddLeadSheet(state, notifier),
-                    icon: const Icon(Icons.add, size: 16),
+                    icon: const Icon(Icons.person_add_alt_1, size: 18),
                     label: const Text('+ Quick Add Lead'),
                   ),
                 ),
@@ -373,21 +454,6 @@ class _TerritoryScreenState extends ConsumerState<TerritoryScreen> {
                       ),
                     ),
                   ],
-                ),
-                const SizedBox(height: 8),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton.icon(
-                    onPressed: notifier.refreshGpsCoordinates,
-                    icon: const Icon(Icons.refresh, size: 14),
-                    label: Text(
-                      'GPS: ${state.currentLat.toStringAsFixed(2)}, ${state.currentLng.toStringAsFixed(2)}',
-                      style: PharmaLeadTheme.numericStyle(
-                        fontSize: 11,
-                        color: PharmaLeadColors.clinicalTealBright,
-                      ),
-                    ),
-                  ),
                 ),
               ],
             ),
@@ -478,6 +544,7 @@ class _TerritoryScreenState extends ConsumerState<TerritoryScreen> {
                 lead.lat,
                 lead.lng,
               );
+              final visitedAt = _checkedInVisits[lead.id];
               return GlassCard(
                 margin: const EdgeInsets.only(bottom: 10),
                 padding: EdgeInsets.zero,
@@ -500,6 +567,14 @@ class _TerritoryScreenState extends ConsumerState<TerritoryScreen> {
                             ),
                             const SizedBox(width: 8),
                             StatusBadge(label: lead.trackType),
+                            if (visitedAt != null) ...[
+                              const SizedBox(width: 8),
+                              StatusBadge(
+                                label: 'Visited $visitedAt',
+                                color: PharmaLeadColors.compliantGreen,
+                                icon: Icons.check_circle_outline,
+                              ),
+                            ],
                             const Spacer(),
                             Text(
                               _formatSlaCountdown(lead),
@@ -539,15 +614,27 @@ class _TerritoryScreenState extends ConsumerState<TerritoryScreen> {
                               color: PharmaLeadColors.clinicalTeal,
                             ),
                             const SizedBox(width: 4),
-                            Text(
-                              '${distKm.toStringAsFixed(1)} km away · ${lead.cityZone}',
-                              style: PharmaLeadTheme.numericStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                color: PharmaLeadColors.textSecondary,
+                            Expanded(
+                              child: Text(
+                                '${distKm.toStringAsFixed(1)} km away · ${lead.cityZone}',
+                                overflow: TextOverflow.ellipsis,
+                                style: PharmaLeadTheme.numericStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  color: PharmaLeadColors.textSecondary,
+                                ),
                               ),
                             ),
-                            const Spacer(),
+                            const SizedBox(width: 8),
+                            FilledButton.tonalIcon(
+                              onPressed: () => _checkInLead(lead, notifier),
+                              icon: Icon(
+                                visitedAt != null ? Icons.verified : Icons.pin_drop_outlined,
+                                size: 15,
+                              ),
+                              label: Text(visitedAt != null ? 'Checked In' : 'Check In'),
+                            ),
+                            const SizedBox(width: 4),
                             const Icon(Icons.chevron_right, color: PharmaLeadColors.coldMuted),
                           ],
                         ),

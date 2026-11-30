@@ -246,3 +246,117 @@ def process_pharmacy_stockout(
         "boosted_leads_count": len(boosted_leads),
         "boosted_leads": boosted_leads,
     }
+
+
+def rebalance_workforce(
+    store: DualStore,
+    org_id: str,
+    tenant_id: str,
+) -> dict[str, Any]:
+    """
+    Automatically reassign open leads belonging to Unavailable (on-leave) or
+    at/over-capacity (`active_lead_count >= max_capacity`) reps to available territory/specialty peers.
+    """
+    reps = store._select_rows("sales_reps", {"org_id": org_id})
+    if not reps:
+        reps = store._select_rows("sales_reps", {"tenant_id": tenant_id})
+
+    leads = store._select_rows("leads", {"org_id": org_id})
+    if not leads:
+        leads = store._select_rows("leads", {"tenant_id": tenant_id})
+
+    opps = {o["lead_id"]: o for o in store._select_rows("opportunities", {"tenant_id": tenant_id})}
+    reps_by_id = {r["id"]: dict(r) for r in reps}
+
+    overloaded_or_leave = {
+        r["id"]: (
+            "Unavailable (On Leave)"
+            if not r.get("is_available", True)
+            else f"At/Over Capacity ({r.get('active_lead_count', 0)}/{r.get('max_capacity', 50)})"
+        )
+        for r in reps
+        if (not r.get("is_available", True))
+        or int(r.get("active_lead_count", 0)) >= int(r.get("max_capacity", 50))
+    }
+
+    reassigned: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
+
+    for lead in leads:
+        src_rep_id = lead.get("assigned_rep_id")
+        if not src_rep_id or src_rep_id not in overloaded_or_leave:
+            continue
+        if lead.get("status") == "Rejected":
+            continue
+        stage = (opps.get(lead["id"]) or {}).get("stage", "Discovery_Meeting")
+        if stage in ("Closed_Won", "Closed_Lost"):
+            continue
+
+        src_rep = reps_by_id.get(src_rep_id)
+        if src_rep is None:
+            continue
+
+        is_avail = bool(src_rep.get("is_available", True))
+        cur_active = int(src_rep.get("active_lead_count", 0))
+        max_cap = int(src_rep.get("max_capacity", 50))
+        if is_avail and cur_active < max_cap:
+            continue
+
+        required_role = "MR_Rx" if lead.get("track_type", "Rx") == "Rx" else "Trade_OTC"
+        candidates = [
+            r
+            for r in reps_by_id.values()
+            if r["id"] != src_rep_id
+            and r.get("role_type") == required_role
+            and r.get("is_available", True)
+            and int(r.get("active_lead_count", 0)) < int(r.get("max_capacity", 50))
+        ]
+        if not candidates:
+            skipped.append(
+                {
+                    "lead_id": lead["id"],
+                    "lead_name": lead.get("full_name"),
+                    "reason": "No available peer capacity",
+                }
+            )
+            continue
+
+        target_rep = max(candidates, key=lambda r: score_rep_for_lead(lead, r))
+        sla_deadline = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()
+        reason = f"Workforce rebalance from {src_rep.get('name')} ({overloaded_or_leave[src_rep_id]})"
+        store.assign_lead_to_rep(
+            tenant_id=lead.get("tenant_id", tenant_id),
+            lead_id=lead["id"],
+            new_rep_id=target_rep["id"],
+            change_reason=reason,
+            overridden_by_manager=True,
+            sla_deadline_at=sla_deadline,
+        )
+
+        src_rep["active_lead_count"] = max(0, cur_active - 1)
+        target_rep["active_lead_count"] = int(target_rep.get("active_lead_count", 0)) + 1
+
+        reassigned.append(
+            {
+                "lead_id": lead["id"],
+                "lead_name": lead.get("full_name"),
+                "from_rep_id": src_rep_id,
+                "from_rep_name": src_rep.get("name"),
+                "to_rep_id": target_rep["id"],
+                "to_rep_name": target_rep.get("name"),
+                "reason": overloaded_or_leave[src_rep_id],
+            }
+        )
+
+    return {
+        "org_id": org_id,
+        "reassigned_count": len(reassigned),
+        "skipped_count": len(skipped),
+        "reassigned_leads": reassigned,
+        "skipped_leads": skipped,
+        "message": (
+            f"Reassigned {len(reassigned)} open lead(s) away from on-leave or overloaded reps."
+            if reassigned
+            else "No open leads required rebalancing across active reps."
+        ),
+    }

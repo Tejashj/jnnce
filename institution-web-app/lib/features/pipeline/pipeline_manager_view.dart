@@ -4,8 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/lead_model.dart';
 import '../../auth/institution_auth_provider.dart';
+import '../../services/csv_downloader.dart';
 import '../../theme/pharmalead_theme.dart';
 import '../../theme/pharmalead_widgets.dart';
+import '../discovery/agent_intelligence_sections.dart';
 
 class PipelineManagerView extends ConsumerStatefulWidget {
   const PipelineManagerView({super.key});
@@ -62,6 +64,41 @@ class _PipelineManagerViewState extends ConsumerState<PipelineManagerView> {
       backgroundColor: const Color(0xFF0D131E),
       builder: (_) => _LeadDetail360Sheet(lead: lead),
     );
+  }
+
+  Future<void> _downloadFilteredLeadsCsv(List<LeadItem> filtered) async {
+    String esc(String? s) => '"${(s ?? '').replaceAll('"', '""')}"';
+    final buf = StringBuffer()
+      ..writeln(
+        'id,full_name,organization_name,organization_type,track_type,specialty,city_zone,priority,ml_score,stage,assigned_rep_name,phone,email',
+      );
+    for (final l in filtered) {
+      buf.writeln(
+        [
+          esc(l.id),
+          esc(l.fullName),
+          esc(l.organizationName),
+          esc(l.organizationType),
+          esc(l.trackType),
+          esc(l.specialty),
+          esc(l.cityZone),
+          esc(l.priority),
+          l.mlScore.toStringAsFixed(1),
+          esc(l.stage),
+          esc(l.assignedRepName),
+          esc(l.phone),
+          esc(l.email),
+        ].join(','),
+      );
+    }
+    final ok = await downloadCsvFile('pharmalead_pipeline_leads.csv', buf.toString());
+    if (mounted) {
+      setState(() {
+        _bannerMsg = ok
+            ? 'Downloaded ${filtered.length} filtered lead(s) to pharmalead_pipeline_leads.csv.'
+            : 'Prepared CSV for ${filtered.length} lead(s).';
+      });
+    }
   }
 
   Future<void> _showQuickAddLeadDialog() async {
@@ -296,10 +333,21 @@ class _PipelineManagerViewState extends ConsumerState<PipelineManagerView> {
           subtitle:
               'Filter hospital and retail leads by track, priority, or stage, inspect AI score reasons, or quick-add a lead.',
           accentColor: PharmaLeadColors.clinicalTealBright,
-          trailing: FilledButton.icon(
-            onPressed: _showQuickAddLeadDialog,
-            icon: const Icon(Icons.person_add_alt_1, size: 18),
-            label: const Text('+ Quick Add Lead'),
+          trailing: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: filtered.isEmpty ? null : () => _downloadFilteredLeadsCsv(filtered),
+                icon: const Icon(Icons.download_outlined, size: 18),
+                label: const Text('Download CSV'),
+              ),
+              FilledButton.icon(
+                onPressed: _showQuickAddLeadDialog,
+                icon: const Icon(Icons.person_add_alt_1, size: 18),
+                label: const Text('+ Quick Add Lead'),
+              ),
+            ],
           ),
         ),
         if (_bannerMsg != null) ...[
@@ -725,6 +773,19 @@ class _LeadDetail360SheetState extends ConsumerState<_LeadDetail360Sheet> {
           ],
 
           const SizedBox(height: 14),
+          if (widget.lead.enrichmentJson.isNotEmpty) ...[
+            const Text(
+              '6-AGENT DISCOVERY & SCRAPER INTELLIGENCE',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                color: PharmaLeadColors.clinicalTealBright,
+              ),
+            ),
+            const SizedBox(height: 8),
+            AgentIntelligenceSections(leadJson: widget.lead.toJson()),
+            const SizedBox(height: 14),
+          ],
           GlassCard(
             padding: const EdgeInsets.all(14),
             child: Column(

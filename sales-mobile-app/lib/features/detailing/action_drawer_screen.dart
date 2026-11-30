@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -137,12 +138,93 @@ class _ActionDrawerScreenState extends ConsumerState<ActionDrawerScreen> {
     final msg = await ref.read(repAppProvider.notifier).submitOrQueueVoiceDebrief(
           leadId: widget.lead.id,
           productId: product?.id,
-          transcript: 'Scheduled follow-up call $timeframe (${_selectedObjTopic}).',
+          transcript: 'Scheduled follow-up call $timeframe ($_selectedObjTopic).',
           language: _selectedObjLang,
         );
     if (mounted) {
       setState(() => _statusNote = 'Follow-up ($timeframe): $msg');
     }
+  }
+
+  bool _hasSixAgentIntelligence(Map<String, dynamic> enrichment) {
+    return enrichment['next_action'] is Map ||
+        enrichment['opportunity_prediction'] is Map ||
+        enrichment['potential'] is Map;
+  }
+
+  Widget _buildSixAgentBriefingCard(Map<String, dynamic> enrichment) {
+    final nextAction = Map<String, dynamic>.from((enrichment['next_action'] as Map?) ?? {});
+    final oppPred =
+        Map<String, dynamic>.from((enrichment['opportunity_prediction'] as Map?) ?? {});
+    final potential = Map<String, dynamic>.from((enrichment['potential'] as Map?) ?? {});
+
+    String clean(dynamic v, [String fallback = 'Not disclosed']) {
+      final s = v?.toString().trim() ?? '';
+      return s.isEmpty || s.toLowerCase() == 'null' ? fallback : s;
+    }
+
+    final actionType = clean(nextAction['action_type'], 'Follow Up');
+    final timing = clean(nextAction['recommended_timing'], 'Within 24h');
+    final goal = clean(nextAction['action_goal'], 'Confirm account requirements');
+    final talkingPoint = clean(nextAction['talking_point'], '');
+    final lossRisk = clean(oppPred['loss_risk'], 'Low');
+    final salesFocus = clean(
+      oppPred['recommended_sales_focus'],
+      clean(potential['recommended_approach'], ''),
+    );
+
+    return GlassCard(
+      borderColor: PharmaLeadColors.signalOrange.withValues(alpha: 0.55),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SectionHeader(
+            icon: Icons.auto_awesome_outlined,
+            title: '6-Agent Field Briefing',
+            subtitle: 'Timing: $timing',
+            accentColor: PharmaLeadColors.signalOrange,
+            trailing: StatusBadge(label: actionType, color: PharmaLeadColors.signalOrange),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              StatusBadge(
+                label: 'Loss Risk: $lossRisk',
+                color: lossRisk.toLowerCase() == 'high'
+                    ? PharmaLeadColors.hotCritical
+                    : (lossRisk.toLowerCase() == 'medium'
+                        ? PharmaLeadColors.warmWarning
+                        : PharmaLeadColors.compliantGreen),
+              ),
+              if (potential['overall_score'] != null)
+                StatusBadge(
+                  label: 'Potential ${potential['overall_score']}/100',
+                  color: PharmaLeadColors.clinicalTealBright,
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text('Action Goal: $goal',
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+          if (talkingPoint.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Talking Point: "$talkingPoint"',
+              style: const TextStyle(fontSize: 12, color: PharmaLeadColors.textPrimary),
+            ),
+          ],
+          if (salesFocus.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Sales Focus: $salesFocus',
+              style: const TextStyle(fontSize: 11, color: PharmaLeadColors.textSecondary),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   Future<void> _play15sAudioBrief(ProductItem product) async {
@@ -348,6 +430,10 @@ class _ActionDrawerScreenState extends ConsumerState<ActionDrawerScreen> {
               ],
             ),
           ),
+          if (_hasSixAgentIntelligence(widget.lead.enrichmentJson)) ...[
+            const SizedBox(height: 14),
+            _buildSixAgentBriefingCard(widget.lead.enrichmentJson),
+          ],
           const SizedBox(height: 16),
           if (widget.lead.isRx && activeProduct != null) ...[
             GlassCard(
@@ -381,6 +467,35 @@ class _ActionDrawerScreenState extends ConsumerState<ActionDrawerScreen> {
                     const SizedBox(height: 4),
                     const Text('• UCPMP 2024: Max 12 packs/yr & <=3 patient courses with sign-off.'),
                   ],
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final talkingPoint =
+                          (widget.lead.enrichmentJson['next_action'] as Map?)?['talking_point']
+                              ?.toString();
+                      final bulletsText = liveBullets.isNotEmpty
+                          ? liveBullets.map((b) => '• $b').join('\n')
+                          : '• Approved Indication: ${activeProduct.approvedIndications}\n'
+                              '• Contraindications: ${activeProduct.contraindications}\n'
+                              '• UCPMP 2024: Max 12 packs/yr & <=3 patient courses.';
+                      final summary = [
+                        'UCPMP-Compliant Monograph Summary — ${activeProduct.name} (${activeProduct.skuCode})',
+                        'Prepared for: ${widget.lead.fullName} (${widget.lead.organizationName})',
+                        bulletsText,
+                        if (talkingPoint != null && talkingPoint.trim().isNotEmpty)
+                          'Key Clinical Talking Point: $talkingPoint',
+                      ].join('\n');
+                      await Clipboard.setData(ClipboardData(text: summary));
+                      if (mounted) {
+                        setState(
+                          () => _statusNote =
+                              'Copied compliant doctor summary for ${activeProduct.name}.',
+                        );
+                      }
+                    },
+                    icon: const Icon(Icons.copy_all_outlined, size: 17),
+                    label: const Text('Copy Compliant Doctor Summary'),
+                  ),
                 ],
               ),
             ),
