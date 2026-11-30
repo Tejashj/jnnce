@@ -1,0 +1,291 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../models/lead_model.dart';
+import '../../providers/app_providers.dart';
+
+class DoctorDrugSafetyView extends ConsumerStatefulWidget {
+  const DoctorDrugSafetyView({super.key});
+
+  @override
+  ConsumerState<DoctorDrugSafetyView> createState() => _DoctorDrugSafetyViewState();
+}
+
+class _DoctorDrugSafetyViewState extends ConsumerState<DoctorDrugSafetyView> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _trackFilter = 'All';
+
+  static const _ageLabels = <String, String>{
+    'pediatric_0_12': 'Pediatric (0-12y)',
+    'adolescent_13_17': 'Adolescent (13-17y)',
+    'adult_18_64': 'Adult (18-64y)',
+    'geriatric_65_plus': 'Geriatric (65+)',
+    'pregnancy': 'Pregnancy',
+  };
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  Color _verdictColor(String verdict) {
+    final lower = verdict.toLowerCase();
+    if (lower.contains('block') || lower.contains('unsafe')) {
+      return const Color(0xFFFB7185);
+    }
+    if (lower.contains('caution') || lower.contains('warn') || lower.contains('restricted')) {
+      return const Color(0xFFFBBF24);
+    }
+    return const Color(0xFF2DD4BF);
+  }
+
+  Widget _buildAgeBadge(String key, dynamic status) {
+    final label = _ageLabels[key] ?? key;
+    final val = status?.toString() ?? 'Unknown';
+    final lower = val.toLowerCase();
+    final Color bg;
+    final Color fg;
+    if (lower.contains('contraindicated') || lower.contains('avoid') || lower.contains('block')) {
+      bg = const Color(0xFF3F1522);
+      fg = const Color(0xFFFECDD3);
+    } else if (lower.contains('caution') || lower.contains('adjust')) {
+      bg = const Color(0xFF36270B);
+      fg = const Color(0xFFFDE68A);
+    } else {
+      bg = const Color(0xFF0E2F2C);
+      fg = const Color(0xFF99F6E4);
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: fg.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: fg),
+          ),
+          Text(
+            val,
+            style: const TextStyle(fontSize: 11, color: Colors.white),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _productCard(ProductItem p) {
+    final vColor = _verdictColor(p.safetyVerdict);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0D131E),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: vColor.withValues(alpha: 0.45)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${p.name} · ${p.skuCode}',
+                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      p.composition.isNotEmpty
+                          ? 'Active Composition: ${p.composition}'
+                          : 'Category: ${p.therapeuticCategory}',
+                      style: const TextStyle(fontSize: 12, color: Color(0xFF38BDF8)),
+                    ),
+                  ],
+                ),
+              ),
+              Wrap(
+                spacing: 6,
+                children: [
+                  Chip(
+                    label: Text(
+                      p.isControlledSedative
+                          ? 'Schedule H1 / Controlled'
+                          : (p.rxRequired ? 'Rx (Schedule H)' : 'OTC'),
+                      style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700),
+                    ),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: vColor.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      '${p.safetyVerdict} (${p.safetyScore.toStringAsFixed(0)}/100)',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: vColor,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          if (p.xaiSafetyRationale.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              'CDSCO / XAI Rationale: ${p.xaiSafetyRationale}',
+              style: const TextStyle(fontSize: 12, color: Color(0xFFE2E8F0)),
+            ),
+          ],
+          if (p.ageGroupSuitability.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            const Text(
+              'AGE-GROUP CLINICAL SAFETY MATRIX',
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w800,
+                color: Color(0xFF94A3B8),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: p.ageGroupSuitability.entries
+                  .map((e) => _buildAgeBadge(e.key, e.value))
+                  .toList(),
+            ),
+          ],
+          if (p.approvedIndications.isNotEmpty || p.contraindications.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 18,
+              runSpacing: 6,
+              children: [
+                if (p.approvedIndications.isNotEmpty)
+                  Text(
+                    'Indications: ${p.approvedIndications}',
+                    style: const TextStyle(fontSize: 11, color: Color(0xFFCBD5E1)),
+                  ),
+                if (p.contraindications.isNotEmpty)
+                  Text(
+                    'Contraindications: ${p.contraindications}',
+                    style: const TextStyle(fontSize: 11, color: Color(0xFFFCA5A5)),
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ref.watch(fieldAppProvider);
+    final query = _searchCtrl.text.trim().toLowerCase();
+
+    final filtered = state.products.where((p) {
+      if (_trackFilter != 'All' && p.trackType != _trackFilter) return false;
+      if (query.isEmpty) return true;
+      return p.name.toLowerCase().contains(query) ||
+          p.skuCode.toLowerCase().contains(query) ||
+          p.composition.toLowerCase().contains(query) ||
+          p.therapeuticCategory.toLowerCase().contains(query);
+    }).toList();
+
+    return RefreshIndicator(
+      onRefresh: () => ref.read(fieldAppProvider.notifier).refreshData(),
+      child: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Drug Composition & Age-Group Safety Matrix',
+                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                    ),
+                    SizedBox(height: 4),
+                    Text(
+                      'Real-time formulary monograph lookup: active composition, Schedule Rx rules, pediatric/geriatric/pregnancy verdicts & contraindications.',
+                      style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
+                    ),
+                  ],
+                ),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => ref.read(fieldAppProvider.notifier).refreshData(),
+                icon: const Icon(Icons.refresh, size: 16),
+                label: const Text('Refresh Formulary'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _searchCtrl,
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search),
+                    hintText: 'Search by molecule, brand name, SKU code, or specialty...',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'All', label: Text('All')),
+                  ButtonSegment(value: 'Rx', label: Text('Rx')),
+                  ButtonSegment(value: 'OTC', label: Text('OTC')),
+                ],
+                selected: {_trackFilter},
+                onSelectionChanged: (s) => setState(() => _trackFilter = s.first),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          if (filtered.isEmpty)
+            Container(
+              padding: const EdgeInsets.all(22),
+              decoration: BoxDecoration(
+                color: const Color(0xFF0D131E),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: const Color(0xFF1F2A3C)),
+              ),
+              child: Text(
+                state.products.isEmpty
+                    ? 'No medicines registered in ${state.activeOrgName.isNotEmpty ? state.activeOrgName : 'this clinical workspace'} yet. Register SKUs via the Web Command Center to inspect monographs here.'
+                    : 'No medicines matched your current search or Rx/OTC filter.',
+                style: const TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
+              ),
+            )
+          else
+            ...filtered.map(_productCard),
+        ],
+      ),
+    );
+  }
+}

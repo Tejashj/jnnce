@@ -122,6 +122,7 @@ class _ClinicalPeerCardState extends ConsumerState<ClinicalPeerCard> {
               SizedBox(
                 width: 200,
                 child: DropdownButtonFormField<String>(
+                  isExpanded: true,
                   initialValue: _ageGroup,
                   decoration: const InputDecoration(
                     labelText: 'Patient Age Group',

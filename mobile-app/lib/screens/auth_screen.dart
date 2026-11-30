@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -22,10 +23,24 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   final TextEditingController _orgNameCtrl = TextEditingController();
   final TextEditingController _licenseCtrl = TextEditingController();
 
+  final TextEditingController _docNameCtrl = TextEditingController();
+  final TextEditingController _kmcCtrl = TextEditingController();
+  final TextEditingController _specialtyCtrl = TextEditingController();
+  final TextEditingController _hospitalCtrl = TextEditingController();
+  final TextEditingController _docOrgCodeCtrl = TextEditingController();
+  String _docSeniority = 'Consultant';
+
+  bool get _isDoctorDesktop => !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+
   @override
   void dispose() {
     _orgNameCtrl.dispose();
     _licenseCtrl.dispose();
+    _docNameCtrl.dispose();
+    _kmcCtrl.dispose();
+    _specialtyCtrl.dispose();
+    _hospitalCtrl.dispose();
+    _docOrgCodeCtrl.dispose();
     super.dispose();
   }
 
@@ -34,7 +49,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
       _submitting = true;
       _errorMsg = null;
     });
-    final err = await ref.read(fieldAppProvider.notifier).continueWithGoogle();
+    final err = await ref.read(fieldAppProvider.notifier).continueWithGoogle(
+          asDoctor: _isDoctorDesktop,
+        );
     if (mounted) {
       setState(() {
         _submitting = false;
@@ -69,9 +86,47 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     }
   }
 
+  Future<void> _handleCompleteDoctorOnboarding() async {
+    final docName = _docNameCtrl.text.trim();
+    final kmcNo = _kmcCtrl.text.trim();
+    final specialty = _specialtyCtrl.text.trim();
+    final hospital = _hospitalCtrl.text.trim();
+    if (docName.isEmpty || kmcNo.isEmpty || specialty.isEmpty || hospital.isEmpty) {
+      setState(() {
+        _errorMsg =
+            'Doctor Name, KMC Registration No., Specialty, and Hospital/Clinic Name are required.';
+      });
+      return;
+    }
+
+    setState(() {
+      _submitting = true;
+      _errorMsg = null;
+    });
+    final err = await ref.read(fieldAppProvider.notifier).completeGoogleDoctorSignup(
+          doctorName: docName,
+          kmcRegNo: kmcNo,
+          specialty: specialty,
+          seniority: _docSeniority,
+          hospitalName: hospital,
+          orgId: _docOrgCodeCtrl.text.trim(),
+        );
+    if (mounted) {
+      setState(() {
+        _submitting = false;
+        _errorMsg = err;
+      });
+    }
+  }
+
   Future<void> _handleSwitchAccount() async {
     _orgNameCtrl.clear();
     _licenseCtrl.clear();
+    _docNameCtrl.clear();
+    _kmcCtrl.clear();
+    _specialtyCtrl.clear();
+    _hospitalCtrl.clear();
+    _docOrgCodeCtrl.clear();
     setState(() => _errorMsg = null);
     await ref.read(fieldAppProvider.notifier).cancelPendingGoogleSignup();
   }
@@ -81,6 +136,25 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     final state = ref.watch(fieldAppProvider);
     final pendingEmail = state.pendingGoogleEmail;
     final isOnboarding = pendingEmail != null && pendingEmail.isNotEmpty;
+    final showDoctorForm = state.isDoctorMode || _isDoctorDesktop;
+
+    if (isOnboarding &&
+        showDoctorForm &&
+        _docNameCtrl.text.isEmpty &&
+        state.pendingGoogleName != null &&
+        state.pendingGoogleName!.trim().isNotEmpty) {
+      _docNameCtrl.text = state.pendingGoogleName!.trim();
+    }
+
+    final platformSubtitle = _isDoctorDesktop
+        ? 'Windows Doctor Clinical Workstation · Google Sign-In'
+        : (kIsWeb
+            ? 'Web Institution Command Center · Google Sign-In'
+            : 'Field Sales Rep Companion · Google Sign-In');
+
+    final introText = _isDoctorDesktop
+        ? 'Sign in with your Google account to enter your Hospital Clinical Workstation (Peer Cases, Drug Safety, UCPMP Quotas & ADR/MSL Desk).'
+        : 'Authenticate with your Google account to enter your organization workspace or register a new pharma tenant.';
 
     return Scaffold(
       backgroundColor: const Color(0xFF06090F),
@@ -110,17 +184,17 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     children: [
                       const Icon(Icons.health_and_safety, color: Color(0xFF14B8A6), size: 32),
                       const SizedBox(width: 10),
-                      const Expanded(
+                      Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
+                            const Text(
                               'PharmaLead AI SaaS',
                               style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
                             ),
                             Text(
-                              'Multi-Tenant Rx/OTC Safety & Field Intelligence',
-                              style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
+                              platformSubtitle,
+                              style: const TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
                             ),
                           ],
                         ),
@@ -139,9 +213,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                       style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: 6),
-                    const Text(
-                      'Authenticate with your Google account to enter your organization workspace or register a new pharma tenant.',
-                      style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8), height: 1.45),
+                    Text(
+                      introText,
+                      style: const TextStyle(fontSize: 12, color: Color(0xFF94A3B8), height: 1.45),
                     ),
                     const SizedBox(height: 20),
                     SizedBox(
@@ -163,9 +237,11 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                       ),
                     ),
                   ] else ...[
-                    const Text(
-                      'Complete Your Pharma Organization Profile',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                    Text(
+                      showDoctorForm
+                          ? 'Complete Doctor Clinical Profile'
+                          : 'Complete Your Pharma Organization Profile',
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: 10),
                     Container(
@@ -204,39 +280,126 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                       ),
                     ),
                     const SizedBox(height: 16),
-                    TextField(
-                      controller: _orgNameCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Organization Name',
-                        hintText: 'e.g. MedCore Lifesciences Pvt Ltd',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: _licenseCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Drug License Number',
-                        hintText: 'e.g. DL-KA-2026-0001',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 46,
-                      child: FilledButton.icon(
-                        onPressed: _submitting ? null : _handleCompleteOrgOnboarding,
-                        icon: const Icon(Icons.business_center),
-                        label: Text(
-                          _submitting
-                              ? 'Creating Workspace...'
-                              : 'Create Organization Workspace',
+                    if (showDoctorForm) ...[
+                      TextField(
+                        controller: _docNameCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Doctor Full Name',
+                          hintText: 'e.g. Dr. Kavita Mehta',
+                          border: OutlineInputBorder(),
+                          isDense: true,
                         ),
                       ),
-                    ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _kmcCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Medical Council / KMC Registration No.',
+                          hintText: 'e.g. KMC-88412',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _specialtyCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Clinical Specialty',
+                          hintText: 'e.g. Cardiology, Pediatrics, Internal Medicine',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      DropdownButtonFormField<String>(
+                        isExpanded: true,
+                        initialValue: _docSeniority,
+                        decoration: const InputDecoration(
+                          labelText: 'Clinical Seniority',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        items: const [
+                          DropdownMenuItem(value: 'Senior_KOL', child: Text('Senior_KOL (Mentor)')),
+                          DropdownMenuItem(value: 'Consultant', child: Text('Consultant')),
+                          DropdownMenuItem(
+                            value: 'Junior_Resident',
+                            child: Text('Junior_Resident (Guidance)'),
+                          ),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) setState(() => _docSeniority = v);
+                        },
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _hospitalCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Hospital / Institution Name',
+                          hintText: 'e.g. JNNCE Medical Centre',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _docOrgCodeCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Institutional Org ID / Code (Optional)',
+                          hintText: 'e.g. PL-XXXXXX (links shared hospital formulary)',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 46,
+                        child: FilledButton.icon(
+                          onPressed: _submitting ? null : _handleCompleteDoctorOnboarding,
+                          icon: const Icon(Icons.medical_services),
+                          label: Text(
+                            _submitting
+                                ? 'Activating Workstation...'
+                                : 'Activate Doctor Workstation',
+                          ),
+                        ),
+                      ),
+                    ] else ...[
+                      TextField(
+                        controller: _orgNameCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Organization Name',
+                          hintText: 'e.g. MedCore Lifesciences Pvt Ltd',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _licenseCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Drug License Number',
+                          hintText: 'e.g. DL-KA-2026-0001',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 46,
+                        child: FilledButton.icon(
+                          onPressed: _submitting ? null : _handleCompleteOrgOnboarding,
+                          icon: const Icon(Icons.business_center),
+                          label: Text(
+                            _submitting
+                                ? 'Creating Workspace...'
+                                : 'Create Organization Workspace',
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                   if (_errorMsg != null) ...[
                     const SizedBox(height: 14),

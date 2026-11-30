@@ -1,10 +1,11 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'providers/app_providers.dart';
-import 'screens/action_drawer_screen.dart';
 import 'screens/auth_screen.dart';
 import 'screens/capture_hub_screen.dart';
+import 'screens/doctor/doctor_workstation_shell.dart';
 import 'screens/manager/command_center_view.dart';
 import 'screens/manager/compliance_redteam_view.dart';
 import 'screens/manager/kol_stockout_view.dart';
@@ -54,14 +55,11 @@ class AdaptiveShellScreen extends ConsumerStatefulWidget {
 }
 
 class _AdaptiveShellScreenState extends ConsumerState<AdaptiveShellScreen> {
-  // Compact mobile tabs: 0=Territory, 1=Capture, 2=Sync&Quotas
+  // Mobile Field Rep Companion tabs: 0=Territory, 1=Capture, 2=Sync&Quotas
   int _compactTabIndex = 0;
 
-  // Expanded desktop/web index: 0..6 Manager Views, 7..9 Field Rep Views
+  // Web Institution Command Center index: 0..6 Manager Views
   int _expandedNavIndex = 0;
-
-  // Allows mobile/tablet users to jump into a Manager view via Drawer
-  int? _mobileManagerOverrideIndex;
 
   @override
   void initState() {
@@ -193,6 +191,11 @@ class _AdaptiveShellScreenState extends ConsumerState<AdaptiveShellScreen> {
       return AuthScreen(onOpenEndpointDialog: _openApiSettingsDialog);
     }
 
+    // 1. Windows Desktop -> Doctor Clinical Workstation (4 clinical views only)
+    if (state.isDesktopDoctorPlatform || state.isDoctorMode) {
+      return DoctorWorkstationShell(onOpenEndpointDialog: _openApiSettingsDialog);
+    }
+
     const managerViews = [
       CommandCenterView(),
       PipelineManagerView(),
@@ -209,16 +212,11 @@ class _AdaptiveShellScreenState extends ConsumerState<AdaptiveShellScreen> {
       SyncQuotasScreen(),
     ];
 
-    const allExpandedViews = [
-      ...managerViews,
-      ...fieldViews,
-    ];
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isExpanded = constraints.maxWidth >= 840;
-
-        if (isExpanded) {
+    // 2. Website (kIsWeb) -> Institution Command Center (7 manager views only)
+    if (kIsWeb) {
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final safeIndex = _expandedNavIndex.clamp(0, managerViews.length - 1);
           return Scaffold(
             appBar: AppBar(
               backgroundColor: const Color(0xFF0D131E),
@@ -227,8 +225,8 @@ class _AdaptiveShellScreenState extends ConsumerState<AdaptiveShellScreen> {
                   const Icon(Icons.health_and_safety, color: Color(0xFF14B8A6)),
                   const SizedBox(width: 10),
                   const Text(
-                    'PharmaLead AI',
-                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
+                    'PharmaLead AI · Command Center',
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
                   ),
                   const SizedBox(width: 12),
                   Container(
@@ -238,7 +236,9 @@ class _AdaptiveShellScreenState extends ConsumerState<AdaptiveShellScreen> {
                       borderRadius: BorderRadius.circular(999),
                     ),
                     child: Text(
-                      state.activeOrgName,
+                      state.orgCode != null && state.orgCode!.isNotEmpty
+                          ? '${state.activeOrgName} (${state.orgCode})'
+                          : state.activeOrgName,
                       style: const TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
@@ -249,14 +249,11 @@ class _AdaptiveShellScreenState extends ConsumerState<AdaptiveShellScreen> {
                   const SizedBox(width: 10),
                   _buildInfraPill(state),
                   const Spacer(),
-                  if (state.pendingSyncCount > 0)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 10),
-                      child: Chip(
-                        label: Text('Offline Queue (${state.pendingSyncCount} pending)'),
-                        backgroundColor: const Color(0xFFF59E0B).withValues(alpha: 0.16),
-                      ),
-                    ),
+                  IconButton(
+                    tooltip: 'Refresh Telemetry',
+                    onPressed: () => ref.read(fieldAppProvider.notifier).refreshData(),
+                    icon: const Icon(Icons.refresh, color: Color(0xFF94A3B8)),
+                  ),
                   IconButton(
                     tooltip: 'API Endpoint (${state.apiBaseUrl})',
                     onPressed: _openApiSettingsDialog,
@@ -264,7 +261,7 @@ class _AdaptiveShellScreenState extends ConsumerState<AdaptiveShellScreen> {
                   ),
                   IconButton(
                     tooltip: 'Switch Organization / Sign Out',
-                    onPressed: () => ref.read(fieldAppProvider.notifier).logoutOrganization(),
+                    onPressed: () => ref.read(fieldAppProvider.notifier).signOut(),
                     icon: const Icon(Icons.logout, color: Color(0xFF94A3B8)),
                   ),
                 ],
@@ -275,7 +272,7 @@ class _AdaptiveShellScreenState extends ConsumerState<AdaptiveShellScreen> {
                 NavigationRail(
                   backgroundColor: const Color(0xFF0D131E),
                   extended: constraints.maxWidth >= 1120,
-                  selectedIndex: _expandedNavIndex,
+                  selectedIndex: safeIndex,
                   indicatorColor: const Color(0xFF14B8A6).withValues(alpha: 0.2),
                   onDestinationSelected: (idx) => setState(() => _expandedNavIndex = idx),
                   destinations: const [
@@ -314,166 +311,137 @@ class _AdaptiveShellScreenState extends ConsumerState<AdaptiveShellScreen> {
                       selectedIcon: Icon(Icons.memory, color: Color(0xFF14B8A6)),
                       label: Text('Model & Dropzone'),
                     ),
-                    NavigationRailDestination(
-                      icon: Icon(Icons.map_outlined),
-                      selectedIcon: Icon(Icons.map, color: Color(0xFF38BDF8)),
-                      label: Text('Field Territory'),
-                    ),
-                    NavigationRailDestination(
-                      icon: Icon(Icons.qr_code_scanner_outlined),
-                      selectedIcon: Icon(Icons.qr_code_scanner, color: Color(0xFF38BDF8)),
-                      label: Text('Capture Hub'),
-                    ),
-                    NavigationRailDestination(
-                      icon: Icon(Icons.sync_outlined),
-                      selectedIcon: Icon(Icons.sync, color: Color(0xFF38BDF8)),
-                      label: Text('Sync & Quotas'),
-                    ),
                   ],
                 ),
                 const VerticalDivider(width: 1, color: Color(0xFF1F2A3C)),
                 Expanded(
                   child: IndexedStack(
-                    index: _expandedNavIndex,
-                    children: allExpandedViews,
+                    index: safeIndex,
+                    children: managerViews,
                   ),
                 ),
               ],
             ),
           );
-        }
+        },
+      );
+    }
 
-        // Compact Mode (<840px): Field Rep Mobile Mode + Drawer access to Manager Views
-        final activeBody = _mobileManagerOverrideIndex != null
-            ? managerViews[_mobileManagerOverrideIndex!]
-            : IndexedStack(index: _compactTabIndex, children: fieldViews);
-
-        return Scaffold(
-          appBar: AppBar(
-            backgroundColor: const Color(0xFF0D131E),
-            title: Row(
-              children: [
-                const Text(
-                  'PharmaLead AI',
-                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
-                ),
-                const Spacer(),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: state.isOnline
-                        ? const Color(0xFF14B8A6).withValues(alpha: 0.16)
-                        : const Color(0xFFF59E0B).withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    state.pendingSyncCount > 0
-                        ? 'Offline (${state.pendingSyncCount})'
-                        : (state.isOnline ? 'Live Sync' : 'Offline'),
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      color: state.isOnline
-                          ? const Color(0xFF2DD4BF)
-                          : const Color(0xFFF59E0B),
-                    ),
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'API Endpoint (${state.apiBaseUrl})',
-                  onPressed: _openApiSettingsDialog,
-                  icon: const Icon(Icons.tune, size: 20, color: Color(0xFF94A3B8)),
-                ),
-              ],
+    // 3. Android / Mobile -> Field Sales Rep Companion (Territory, Capture Hub, Sync & Quotas)
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF0D131E),
+        title: Row(
+          children: [
+            const Text(
+              'PharmaLead Rep',
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
             ),
-          ),
-          drawer: Drawer(
-            backgroundColor: const Color(0xFF0D131E),
-            child: ListView(
-              children: [
-                DrawerHeader(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      const Icon(Icons.health_and_safety, color: Color(0xFF14B8A6), size: 32),
-                      const SizedBox(height: 8),
-                      const Text('PharmaLead AI', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-                      Text(
-                        '${state.activeOrgName} (${state.activeOrgId})',
-                        style: const TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
-                      ),
-                    ],
-                  ),
+            const Spacer(),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: state.isOnline
+                    ? const Color(0xFF14B8A6).withValues(alpha: 0.16)
+                    : const Color(0xFFF59E0B).withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                state.pendingSyncCount > 0
+                    ? 'Offline (${state.pendingSyncCount})'
+                    : (state.isOnline ? 'Live Sync' : 'Offline'),
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                  color: state.isOnline ? const Color(0xFF2DD4BF) : const Color(0xFFF59E0B),
                 ),
-                ListTile(
-                  leading: const Icon(Icons.person_pin_circle, color: Color(0xFF38BDF8)),
-                  title: const Text('Field Rep Mode'),
-                  onTap: () {
-                    setState(() => _mobileManagerOverrideIndex = null);
-                    Navigator.pop(context);
-                  },
-                ),
-                const Divider(),
-                ...[
-                  'Command Center',
-                  'Pipeline Manager',
-                  'Safety & Stock Ledger',
-                  'KOL & Stockout Radar',
-                  'Workforce & Failover',
-                  'Compliance & Red-Team',
-                  'Model & Dropzone',
-                ].asMap().entries.map(
-                      (e) => ListTile(
-                        leading: const Icon(Icons.analytics_outlined, color: Color(0xFF14B8A6)),
-                        title: Text(e.value),
-                        onTap: () {
-                          setState(() => _mobileManagerOverrideIndex = e.key);
-                          Navigator.pop(context);
-                        },
-                      ),
-                    ),
-                const Divider(),
-                ListTile(
-                  leading: const Icon(Icons.logout, color: Color(0xFFFB7185)),
-                  title: const Text('Switch Organization / Sign Out'),
-                  onTap: () {
-                    Navigator.pop(context);
-                    ref.read(fieldAppProvider.notifier).logoutOrganization();
-                  },
-                ),
-              ],
+              ),
             ),
+            IconButton(
+              tooltip: 'API Endpoint (${state.apiBaseUrl})',
+              onPressed: _openApiSettingsDialog,
+              icon: const Icon(Icons.tune, size: 20, color: Color(0xFF94A3B8)),
+            ),
+          ],
+        ),
+      ),
+      drawer: Drawer(
+        backgroundColor: const Color(0xFF0D131E),
+        child: ListView(
+          children: [
+            DrawerHeader(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  const Icon(Icons.health_and_safety, color: Color(0xFF14B8A6), size: 32),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Field Rep Companion',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                  ),
+                  Text(
+                    state.orgCode != null && state.orgCode!.isNotEmpty
+                        ? '${state.activeOrgName} (${state.orgCode})'
+                        : state.activeOrgName,
+                    style: const TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
+                  ),
+                ],
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.sync, color: Color(0xFF14B8A6)),
+              title: const Text('Sync Territory & Offline Queue'),
+              onTap: () async {
+                Navigator.pop(context);
+                await ref.read(fieldAppProvider.notifier).refreshData();
+                await ref.read(fieldAppProvider.notifier).syncPendingQueue();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.tune, color: Color(0xFF38BDF8)),
+              title: const Text('Configure Backend Endpoint'),
+              onTap: () {
+                Navigator.pop(context);
+                _openApiSettingsDialog();
+              },
+            ),
+            const Divider(),
+            ListTile(
+              leading: const Icon(Icons.logout, color: Color(0xFFFB7185)),
+              title: const Text('Switch Organization / Sign Out'),
+              onTap: () {
+                Navigator.pop(context);
+                ref.read(fieldAppProvider.notifier).signOut();
+              },
+            ),
+          ],
+        ),
+      ),
+      body: IndexedStack(index: _compactTabIndex, children: fieldViews),
+      bottomNavigationBar: NavigationBar(
+        backgroundColor: const Color(0xFF0D131E),
+        indicatorColor: const Color(0xFF14B8A6).withValues(alpha: 0.2),
+        selectedIndex: _compactTabIndex,
+        onDestinationSelected: (idx) => setState(() => _compactTabIndex = idx),
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.map_outlined),
+            selectedIcon: Icon(Icons.map, color: Color(0xFF14B8A6)),
+            label: 'My Territory',
           ),
-          body: activeBody,
-          bottomNavigationBar: NavigationBar(
-            backgroundColor: const Color(0xFF0D131E),
-            indicatorColor: const Color(0xFF14B8A6).withValues(alpha: 0.2),
-            selectedIndex: _compactTabIndex,
-            onDestinationSelected: (idx) => setState(() {
-              _mobileManagerOverrideIndex = null;
-              _compactTabIndex = idx;
-            }),
-            destinations: const [
-              NavigationDestination(
-                icon: Icon(Icons.map_outlined),
-                selectedIcon: Icon(Icons.map, color: Color(0xFF14B8A6)),
-                label: 'My Territory',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.qr_code_scanner_outlined),
-                selectedIcon: Icon(Icons.qr_code_scanner, color: Color(0xFF14B8A6)),
-                label: 'Capture Hub',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.sync_outlined),
-                selectedIcon: Icon(Icons.sync, color: Color(0xFF14B8A6)),
-                label: 'Sync & Quotas',
-              ),
-            ],
+          NavigationDestination(
+            icon: Icon(Icons.qr_code_scanner_outlined),
+            selectedIcon: Icon(Icons.qr_code_scanner, color: Color(0xFF14B8A6)),
+            label: 'Capture Hub',
           ),
-        );
-      },
+          NavigationDestination(
+            icon: Icon(Icons.sync_outlined),
+            selectedIcon: Icon(Icons.sync, color: Color(0xFF14B8A6)),
+            label: 'Sync & Quotas',
+          ),
+        ],
+      ),
     );
   }
 }

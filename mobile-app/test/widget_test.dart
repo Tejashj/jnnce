@@ -1,7 +1,34 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pharmalead_mobile/main.dart';
 import 'package:pharmalead_mobile/models/lead_model.dart';
+import 'package:pharmalead_mobile/providers/app_providers.dart';
+import 'package:pharmalead_mobile/screens/auth_screen.dart';
+import 'package:pharmalead_mobile/screens/doctor/doctor_workstation_shell.dart';
+import 'package:pharmalead_mobile/services/api_client.dart';
 import 'package:pharmalead_mobile/services/csv_dropzone_parser.dart';
 import 'package:pharmalead_mobile/services/ucpmp_guard.dart';
+
+class _StubFieldAppNotifier extends FieldAppNotifier {
+  _StubFieldAppNotifier(FieldAppState initial)
+      : super(PharmaApiClient(baseUrl: 'http://127.0.0.1:8000')) {
+    state = initial;
+  }
+
+  @override
+  Future<void> initialize() async {}
+
+  @override
+  Future<void> refreshData() async {}
+
+  @override
+  Future<void> refreshManagerData() async {}
+
+  @override
+  Future<void> refreshGpsCoordinates() async {}
+}
 
 void main() {
   const rxLead = LeadItem(
@@ -121,4 +148,122 @@ void main() {
     expect(parsed.cleanRows.length, 1);
     expect(parsed.malformedRows.length, 1);
   });
+
+  testWidgets(
+    'AuthScreen offers Google Sign-In only and Doctor onboarding on Windows',
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    (WidgetTester tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            fieldAppProvider.overrideWith(
+              (_) => _StubFieldAppNotifier(const FieldAppState(isAuthenticated: false)),
+            ),
+          ],
+          child: MaterialApp(
+            home: AuthScreen(onOpenEndpointDialog: () {}),
+          ),
+        ),
+      );
+      expect(find.text('Continue with Google'), findsOneWidget);
+      expect(find.text('Password'), findsNothing);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          key: const ValueKey('doctor-onboarding'),
+          overrides: [
+            fieldAppProvider.overrideWith(
+              (_) => _StubFieldAppNotifier(
+                const FieldAppState(
+                  isAuthenticated: false,
+                  isDoctorMode: true,
+                  pendingGoogleEmail: 'dr.kavita@gmail.com',
+                  pendingGoogleName: 'Dr. Kavita',
+                ),
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            home: AuthScreen(onOpenEndpointDialog: () {}),
+          ),
+        ),
+      );
+      expect(find.text('Complete Doctor Clinical Profile'), findsOneWidget);
+      expect(find.text('Activate Doctor Workstation'), findsOneWidget);
+    },
+  );
+
+  testWidgets('DoctorWorkstationShell renders 4 clinical navigation tabs without rep views', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          fieldAppProvider.overrideWith(
+            (_) => _StubFieldAppNotifier(
+              const FieldAppState(
+                isAuthenticated: true,
+                isDoctorMode: true,
+                activeOrgId: 'org_doc_1',
+                activeOrgName: 'JNNCE Hospital',
+                doctorProfile: {
+                  'doctor_id': 'doc_1',
+                  'doctor_name': 'Dr. Kavita Mehta',
+                  'seniority': 'Senior_KOL',
+                  'kmc_reg_no': 'KMC-88412',
+                  'specialty': 'Cardiology',
+                  'hospital_name': 'JNNCE Heart Centre',
+                },
+              ),
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          home: DoctorWorkstationShell(onOpenEndpointDialog: () {}),
+        ),
+      ),
+    );
+
+    expect(find.text('Peer Cases'), findsOneWidget);
+    expect(find.text('Drug Safety'), findsOneWidget);
+    expect(find.text('Samples (UCPMP)'), findsOneWidget);
+    expect(find.text('ADR & MSL Desk'), findsOneWidget);
+    expect(find.text('Workforce & Failover'), findsNothing);
+    expect(find.text('My Territory'), findsNothing);
+  });
+
+  testWidgets(
+    'AdaptiveShellScreen routes Android exclusively to Field Rep Companion',
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+    (WidgetTester tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            fieldAppProvider.overrideWith(
+              (_) => _StubFieldAppNotifier(
+                const FieldAppState(
+                  isAuthenticated: true,
+                  isDoctorMode: false,
+                  activeOrgId: 'org_1',
+                  activeOrgName: 'JNNCE Pharma',
+                ),
+              ),
+            ),
+          ],
+          child: const MaterialApp(home: AdaptiveShellScreen()),
+        ),
+      );
+
+      expect(find.text('PharmaLead Rep'), findsOneWidget);
+      expect(find.text('My Territory'), findsOneWidget);
+      expect(find.text('Capture Hub'), findsOneWidget);
+      expect(find.text('Sync & Quotas'), findsOneWidget);
+      expect(find.text('Peer Cases'), findsNothing);
+      expect(find.text('Command Center'), findsNothing);
+    },
+  );
 }

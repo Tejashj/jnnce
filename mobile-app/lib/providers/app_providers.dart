@@ -611,7 +611,12 @@ class FieldAppNotifier extends StateNotifier<FieldAppState> {
   Future<void> cancelPendingGoogleSignup() async {
     _lastGoogleResult = null;
     await FirebaseClient.signOut();
-    state = state.copyWith(clearPendingGoogle: true, isAuthenticated: false);
+    state = state.copyWith(
+      clearPendingGoogle: true,
+      isAuthenticated: false,
+      isDoctorMode: false,
+      clearDoctorProfile: true,
+    );
   }
 
   Future<void> logoutOrganization() async {
