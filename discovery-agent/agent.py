@@ -258,6 +258,11 @@ def main() -> None:
     parser.add_argument("--dry-run", action="store_true", help="Print discovered JSON without posting")
     parser.add_argument("--no-live-search", action="store_true", help="Skip live DuckDuckGo search")
     parser.add_argument(
+        "--once",
+        action="store_true",
+        help="Run a single discovery cycle and exit immediately (ideal for CronJobs).",
+    )
+    parser.add_argument(
         "--loop-seconds",
         type=int,
         default=int(os.getenv("DISCOVERY_INTERVAL_SEC", "0")),
@@ -297,7 +302,7 @@ def main() -> None:
             flush=True,
         )
 
-    if args.loop_seconds <= 0:
+    if args.once or args.loop_seconds <= 0:
         _run_once()
         return
 

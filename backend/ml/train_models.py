@@ -149,8 +149,38 @@ def train_and_evaluate(dataset_path: Path = DATASET_PATH) -> dict[str, Any]:
     joblib.dump(artifact, MODEL_PATH)
     joblib.dump(explainer, SHAP_EXPLAINER_PATH)
 
+    # Train PyTorch LeadConversionNet and persist deep_lead_net.pt
+    from backend.ml.deep_lead_ensemble import (
+        DEEP_NET_PATH,
+        PYTORCH_WEIGHT,
+        XGB_WEIGHT,
+        train_pytorch_lead_net,
+    )
+    import torch
+
+    nn_model, nn_ckpt = train_pytorch_lead_net(
+        X_train=X_train_proc,
+        y_train=y_train,
+        X_val=X_test_proc,
+        y_val=y_test,
+        feature_names=feature_names,
+    )
+    with torch.no_grad():
+        nn_probs = torch.sigmoid(
+            nn_model(torch.tensor(np.asarray(X_test_proc, dtype=np.float32)))
+        ).cpu().numpy()
+    stacked_prob = XGB_WEIGHT * y_prob + PYTORCH_WEIGHT * nn_probs
+    stacked_pred = (stacked_prob >= 0.50).astype(int)
+
+    precision = float(precision_score(y_test, stacked_pred, zero_division=0))
+    recall = float(recall_score(y_test, stacked_pred, zero_division=0))
+    f1 = float(f1_score(y_test, stacked_pred, zero_division=0))
+    roc_auc = float(roc_auc_score(y_test, stacked_prob))
+    brier = float(brier_score_loss(y_test, stacked_prob))
+
     metadata = {
-        "model_version": "xgb-calibrated-v1.0.0",
+        "model_version": "xgb-pytorch-stacked-v2.0.0",
+        "ml_ensemble": "xgboost_pytorch_stacked",
         "trained_at": datetime.now(timezone.utc).isoformat(),
         "dataset_rows": int(len(df)),
         "train_rows": int(len(X_train)),
@@ -162,12 +192,14 @@ def train_and_evaluate(dataset_path: Path = DATASET_PATH) -> dict[str, Any]:
             "f1_score": round(f1, 4),
             "roc_auc": round(roc_auc, 4),
             "brier_score": round(brier, 4),
+            "pytorch_val_roc_auc": nn_ckpt.get("val_roc_auc"),
         },
-        "baseline_scores": [round(float(p * 100.0), 2) for p in y_prob],
+        "baseline_scores": [round(float(p * 100.0), 2) for p in stacked_prob],
     }
     METADATA_PATH.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
 
     print(f"Saved calibrated model pipeline -> {MODEL_PATH}")
+    print(f"Saved PyTorch deep net -> {DEEP_NET_PATH}")
     print(f"Saved SHAP TreeExplainer -> {SHAP_EXPLAINER_PATH}")
     print(f"Saved validation metadata -> {METADATA_PATH}")
     print("Holdout Test Metrics:", json.dumps(metadata["metrics"], indent=2))

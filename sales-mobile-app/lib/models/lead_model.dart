@@ -37,6 +37,9 @@ class LeadItem {
   final String? assignedRepName;
   final String? productInterest;
   final int ytdSamplesUsed;
+  final double? xgboostScore;
+  final double? neuralNetScore;
+  final double? ensembleConfidence;
 
   const LeadItem({
     required this.id,
@@ -63,6 +66,9 @@ class LeadItem {
     this.assignedRepName,
     this.productInterest,
     this.ytdSamplesUsed = 0,
+    this.xgboostScore,
+    this.neuralNetScore,
+    this.ensembleConfidence,
   });
 
   bool get isRx => trackType == 'Rx';
@@ -98,6 +104,9 @@ class LeadItem {
       assignedRepName: json['assigned_rep_name']?.toString(),
       productInterest: json['product_interest']?.toString(),
       ytdSamplesUsed: (json['ytd_samples_used'] as num?)?.toInt() ?? 0,
+      xgboostScore: (json['xgboost_score'] as num?)?.toDouble(),
+      neuralNetScore: (json['neural_net_score'] as num?)?.toDouble(),
+      ensembleConfidence: (json['ensemble_confidence'] as num?)?.toDouble(),
     );
   }
 

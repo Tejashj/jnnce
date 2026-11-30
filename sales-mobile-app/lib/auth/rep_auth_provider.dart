@@ -377,9 +377,13 @@ class RepAppNotifier extends StateNotifier<RepAppState> {
       );
       await refreshData();
       final adr = resp['adr_detected'] == true;
+      final intents = ((resp['detected_intents'] as List?) ?? [])
+          .map((e) => e.toString())
+          .toList();
+      final intentTag = intents.isNotEmpty ? ' · Intents: ${intents.join(', ')}' : '';
       return adr
-          ? 'Debrief logged & Urgent ADR Ticket escalated to Medical Affairs!'
-          : 'Voice debrief synced with GPS check-in.';
+          ? 'Debrief logged & Urgent ADR Ticket escalated to Medical Affairs!$intentTag'
+          : 'Voice debrief synced with GPS check-in.$intentTag';
     } catch (_) {
       await _db.enqueueAction('voice_debrief', {
         'lead_id': leadId,

@@ -1,0 +1,87 @@
+namespace: pharmalead-prod
+
+firebase:
+  projectId: jnnce-785af
+  webApiKey: ""
+
+rag:
+  embeddingModel: sentence-transformers/all-MiniLM-L6-v2
+
+database:
+  mode: local_sqlite
+  supabaseUrl: ""
+  supabaseServiceRoleKey: ""
+
+llm:
+  groqApiKey: ""
+  geminiApiKey: ""
+
+redis:
+  image: redis:7-alpine
+  port: 6379
+  storageSize: 2Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+backend:
+  image:
+    repository: pharmalead-ai-backend
+    tag: latest
+    pullPolicy: IfNotPresent
+  port: 8000
+  replicaCount: 2
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 8
+    targetCPUUtilizationPercentage: 70
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 2Gi
+
+worker:
+  image:
+    repository: pharmalead-ai-worker
+    tag: latest
+    pullPolicy: IfNotPresent
+  replicaCount: 1
+  autoscaling:
+    enabled: true
+    minReplicas: 1
+    maxReplicas: 5
+    targetCPUUtilizationPercentage: 75
+  resources:
+    requests:
+      cpu: 150m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 1Gi
+
+discoveryAgent:
+  image:
+    repository: pharmalead-ai-discovery-agent
+    tag: latest
+    pullPolicy: IfNotPresent
+  schedule: "0 */6 * * *"
+  resources:
+    requests:
+      cpu: 100m
+      memory: 192Mi
+    limits:
+      cpu: 400m
+      memory: 512Mi
+
+ingress:
+  enabled: true
+  className: nginx
+  corsAllowOrigin: "https://jnnce-785af.web.app"

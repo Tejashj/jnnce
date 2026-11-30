@@ -18,6 +18,7 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
 from backend.database.dual_store import DualStore
+from backend.ml.hybrid_rag import get_hybrid_rag_engine
 from backend.ml.inference_engine import compute_kol_graph
 from backend.services.compliance_firewall import ComplianceBlockError
 from backend.services.drug_safety_engine import AGE_GROUPS, evaluate_medicine_safety
@@ -124,10 +125,28 @@ def log_clinical_case_prescription(
             "outcome_notes": payload.get("outcome_notes") or "Clinical stabilization observed.",
         }
     )
+    get_hybrid_rag_engine().index_document(
+        store=store,
+        org_id=org_id,
+        tenant_id=tenant_id,
+        source_type="clinical_case",
+        source_id=case_id,
+        title=f"{product_code} Case ({saved['hospital_name']})",
+        content=(
+            f"{saved['specialty']} {saved['patient_age_group']} Product {product_code}. "
+            f"Flags: {' '.join(flags)}. Summary: {saved['case_summary']}. Outcome: {saved.get('outcome_notes', '')}"
+        ),
+        metadata={
+            "case_id": case_id,
+            "prescribed_product_code": product_code,
+            "patient_age_group": age_group,
+        },
+    )
     return {
         "case": saved,
         "age_group_status": cohort_status,
         "age_group_safety_verified": True,
+        "rag_indexed": True,
     }
 
 
@@ -172,6 +191,14 @@ def recommend_for_junior_doctor(
     graph_nodes_by_id = {n["id"]: n for n in kol_graph.get("nodes", [])}
 
     query_text = f"{specialty} {age_group} {case_description}"
+    rag_res = get_hybrid_rag_engine().search(
+        store,
+        org_id=org_id,
+        query=query_text,
+        top_k=max(10, len(peer_cases)),
+        source_type="clinical_case",
+    )
+    rag_by_case = {r["source_id"]: r for r in rag_res.get("results", [])}
     doc_texts = [
         f"{c.get('specialty', '')} {c.get('patient_age_group', '')} {' '.join(c.get('peculiar_flags') or [])} {c.get('case_summary', '')}"
         for c in peer_cases
@@ -196,7 +223,11 @@ def recommend_for_junior_doctor(
         flags = [str(f) for f in (case.get("peculiar_flags") or [])]
         doc_tokens = set(re.findall(r"[a-z0-9]+", f"{case.get('case_summary', '')} {' '.join(flags)}".lower()))
         jaccard = len(query_tokens & doc_tokens) / max(1, len(query_tokens | doc_tokens))
-        blended_nlp = min(1.0, 0.70 * tfidf_sims[idx] + 0.30 * jaccard)
+        rag_hit = rag_by_case.get(str(case.get("case_id")), {})
+        dense_score = float(rag_hit.get("dense_score", 0.5))
+        sparse_score = float(rag_hit.get("sparse_score", 0.0))
+        rerank_conf = float(rag_hit.get("rerank_confidence", 0.5))
+        blended_nlp = min(1.0, 0.50 * tfidf_sims[idx] + 0.20 * jaccard + 0.30 * rerank_conf)
 
         same_hospital = (
             str(case.get("hospital_name", "")).strip().lower()
@@ -250,6 +281,10 @@ def recommend_for_junior_doctor(
                 "product_name": product.get("name", sku_code),
                 "track_type": product.get("track_type", "Rx"),
                 "case_similarity_pct": similarity_pct,
+                "retrieval_mode": "hybrid_neural_rrf",
+                "dense_score": dense_score,
+                "sparse_score": sparse_score,
+                "rerank_confidence": rerank_conf,
                 "senior_kol_name": senior_name,
                 "doctor_seniority": seniority,
                 "hospital_name": case["hospital_name"],
@@ -269,11 +304,16 @@ def recommend_for_junior_doctor(
         reverse=True,
     )
 
+    top_rec = recommendations[0] if recommendations else {}
     return {
         "org_id": org_id,
         "junior_hospital": junior_hospital,
         "specialty": specialty,
         "patient_age_group": age_group,
+        "retrieval_mode": "hybrid_neural_rrf",
+        "dense_score": top_rec.get("dense_score", 0.0),
+        "sparse_score": top_rec.get("sparse_score", 0.0),
+        "rerank_confidence": top_rec.get("rerank_confidence", 0.0),
         "filtered_unsafe_count": filtered_unsafe_count,
         "recommendations": recommendations[:top_k],
     }

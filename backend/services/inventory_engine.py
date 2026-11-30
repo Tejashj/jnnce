@@ -13,6 +13,7 @@ from datetime import date, datetime, timezone
 from typing import Any
 
 from backend.database.dual_store import DualStore
+from backend.ml.temporal_inventory import forecast_batch_depletion
 
 
 def _parse_date(raw: str) -> date:
@@ -39,7 +40,16 @@ def analyze_batch(
 
     stock_qty = max(0, int(batch.get("stock_quantity", 0)))
     burn_rate = float(batch.get("daily_burn_rate") or 0.0)
-    predicted_stockout_days = round(stock_qty / burn_rate, 1) if burn_rate > 0 else 999.0
+    storage_cond = str(batch.get("storage_condition") or "Room Temp <25C")
+    gru_forecast = forecast_batch_depletion(
+        stock_quantity=stock_qty,
+        daily_burn_rate=burn_rate,
+        days_until_expiry=days_until_expiry,
+        total_shelf_life_days=total_shelf_life_days,
+        storage_condition=storage_cond,
+    )
+    predicted_stockout_days = float(gru_forecast["predicted_stockout_days"])
+    recommended_reorder_units = int(gru_forecast["recommended_reorder_units"])
 
     flags: list[str] = []
     if days_until_expiry <= 0:
@@ -51,7 +61,6 @@ def analyze_batch(
         flags.append("LOW_STOCK")
 
     primary_status = flags[0] if flags else "HEALTHY"
-    storage_cond = str(batch.get("storage_condition") or "Room Temp <25C")
 
     if "EXPIRED_BLOCKED" in flags:
         action = f"BLOCK & QUARANTINE: Expired {abs(days_until_expiry)}d ago. Halt dispatch under CDSCO rules."
@@ -62,7 +71,7 @@ def analyze_batch(
         )
     elif "LOW_STOCK" in flags:
         action = (
-            f"REPLENISH BATCH: Only {stock_qty} units left (~{predicted_stockout_days}d cover at {burn_rate}/day)."
+            f"REPLENISH BATCH: Only {stock_qty} units left (~{predicted_stockout_days}d cover; reorder ~{recommended_reorder_units} units)."
         )
     elif total_shelf_life_days > max_storage_days:
         action = (
@@ -77,6 +86,8 @@ def analyze_batch(
         "total_shelf_life_days": total_shelf_life_days,
         "shelf_life_remaining_pct": shelf_life_remaining_pct,
         "predicted_stockout_days": predicted_stockout_days,
+        "recommended_reorder_units": recommended_reorder_units,
+        "forecast_model": gru_forecast["forecast_model"],
         "status_flags": flags,
         "batch_status": primary_status,
         "dispatch_allowed": "EXPIRED_BLOCKED" not in flags and stock_qty > 0,

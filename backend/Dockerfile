@@ -17,11 +17,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY backend/requirements.txt /app/backend/requirements.txt
 RUN pip install --no-cache-dir --upgrade pip && \
+    pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch>=2.2.0 && \
     pip install --no-cache-dir -r /app/backend/requirements.txt
 
 COPY backend /app/backend
 
-# Generate container-native ML dataset and calibrated XGBoost/SHAP artifacts during build
+# Generate container-native ML dataset, calibrated XGBoost/SHAP, and PyTorch artifacts during build
 RUN OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python backend/ml/generate_dataset.py && \
     OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python backend/ml/train_models.py
 

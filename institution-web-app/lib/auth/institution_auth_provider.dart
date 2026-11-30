@@ -382,6 +382,12 @@ class InstitutionAppNotifier extends StateNotifier<InstitutionAppState> {
     return res;
   }
 
+  Future<Map<String, dynamic>> retrainEnsemble() async {
+    final res = await _api.retrainEnsemble();
+    await refreshManagerData();
+    return res;
+  }
+
   Future<CsvParseResult> processCsvContent(String fileName, String csvText) async {
     final parsed = parseAndValidateCsv(csvText, fileName);
     var status = 'Queued Locally';

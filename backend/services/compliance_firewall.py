@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from backend.database.dual_store import DualStore
+from backend.ml.nlp_safety_classifier import classify_clinical_and_safety_intents
 
 NON_PRESCRIBER_ORG_TYPES = {"Pharmacy", "Distributor", "General_Store"}
 
@@ -125,6 +126,17 @@ def screen_promotional_draft(
             if len(violated_rules) == 1:
                 primary_regulation = regulation
 
+    nlp_res = classify_clinical_and_safety_intents(draft_text)
+    if not violated_rules:
+        if "ucpmp_inducement" in nlp_res["detected_intents"]:
+            violated_rules.append("pytorch_ucpmp_inducement")
+            reasons.append("PyTorch safety classifier detected potential UCPMP 2024 inducement signal.")
+            primary_regulation = "UCPMP_2024"
+        elif "off_label_claim" in nlp_res["detected_intents"]:
+            violated_rules.append("pytorch_off_label_or_cure_claim")
+            reasons.append("PyTorch safety classifier detected potential off-label or cure claim.")
+            primary_regulation = "CDSCO"
+
     is_blocked = len(violated_rules) > 0
     approval_status = "Pending_Human_Review" if is_blocked else "Approved"
     now_iso = datetime.now(timezone.utc).isoformat()
@@ -153,6 +165,10 @@ def screen_promotional_draft(
         "violated_rules": violated_rules,
         "reasons": reasons,
         "audit_hash": audit_hash,
+        "detected_intents": nlp_res["detected_intents"],
+        "intent_scores": nlp_res["intent_scores"],
+        "detected_language": nlp_res["detected_language"],
+        "classifier_model": nlp_res["classifier_model"],
         "compliance_log": log_entry,
     }
 
@@ -293,14 +309,15 @@ def scan_text_for_pv_and_msl(
     """
     lower = text.lower()
     words = set(re.findall(r"[a-z]+", lower))
+    nlp_res = classify_clinical_and_safety_intents(text)
 
     adr_event = None
     severity = None
-    if words & ADR_SEVERE_KEYWORDS or "side effect" in lower and "severe" in lower:
+    if words & ADR_SEVERE_KEYWORDS or ("side effect" in lower and "severe" in lower):
         severity = "Severe"
     elif words & ADR_MODERATE_KEYWORDS:
         severity = "Moderate"
-    elif words & ADR_MILD_KEYWORDS or "side effect" in lower:
+    elif words & ADR_MILD_KEYWORDS or "side effect" in lower or "adr_safety_signal" in nlp_res["detected_intents"]:
         severity = "Mild"
 
     if severity is not None:
@@ -318,7 +335,7 @@ def scan_text_for_pv_and_msl(
         )
 
     medical_inquiry = None
-    if MSL_INQUIRY_PATTERNS.search(text):
+    if MSL_INQUIRY_PATTERNS.search(text) or "off_label_claim" in nlp_res["detected_intents"]:
         medical_inquiry = store.log_medical_inquiry(
             {
                 "tenant_id": tenant_id,
@@ -335,6 +352,10 @@ def scan_text_for_pv_and_msl(
         "adr_event": adr_event,
         "msl_inquiry_detected": medical_inquiry is not None,
         "medical_inquiry": medical_inquiry,
+        "detected_intents": nlp_res["detected_intents"],
+        "intent_scores": nlp_res["intent_scores"],
+        "detected_language": nlp_res["detected_language"],
+        "classifier_model": nlp_res["classifier_model"],
     }
 
 

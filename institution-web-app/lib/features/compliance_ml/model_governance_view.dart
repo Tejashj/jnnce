@@ -8,10 +8,18 @@ import '../../auth/institution_auth_provider.dart';
 import '../../theme/pharmalead_theme.dart';
 import '../../theme/pharmalead_widgets.dart';
 
-class ModelGovernanceView extends ConsumerWidget {
+class ModelGovernanceView extends ConsumerStatefulWidget {
   const ModelGovernanceView({super.key});
 
-  Future<void> _pickAndImportCsv(BuildContext context, WidgetRef ref) async {
+  @override
+  ConsumerState<ModelGovernanceView> createState() => _ModelGovernanceViewState();
+}
+
+class _ModelGovernanceViewState extends ConsumerState<ModelGovernanceView> {
+  bool _retraining = false;
+  String? _retrainMessage;
+
+  Future<void> _pickAndImportCsv(BuildContext context) async {
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['csv'],
@@ -24,14 +32,39 @@ class ModelGovernanceView extends ConsumerWidget {
     await ref.read(institutionAppProvider.notifier).processCsvContent(file.name, text);
   }
 
+  Future<void> _handleRetrain() async {
+    setState(() {
+      _retraining = true;
+      _retrainMessage = null;
+    });
+    try {
+      final res = await ref.read(institutionAppProvider.notifier).retrainEnsemble();
+      if (mounted) {
+        setState(() {
+          _retrainMessage =
+              'Retrained ${res['model_version'] ?? 'ensemble'} · AUC ${res['roc_auc']} · Brier ${res['brier_score']} (${res['sample_count']} samples)';
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _retrainMessage = 'Retrain failed: $e');
+    } finally {
+      if (mounted) setState(() => _retraining = false);
+    }
+  }
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final state = ref.watch(institutionAppProvider);
     final notifier = ref.read(institutionAppProvider.notifier);
     final ml = state.mlMetrics;
     final val = (ml['validation_metrics'] as Map?) ?? {};
     final drift = (ml['drift'] as Map?) ?? {};
     final psi = (drift['psi'] as num?)?.toDouble() ?? 0.0;
+    final k8sActive = (ml['kubernetes_active'] ?? state.health['kubernetes_active']) == true;
+    final podName =
+        (ml['pod_name'] ?? state.health['pod_name'])?.toString() ?? 'local-container';
+    final ragChunks = (ml['rag_indexed_chunks'] as num?)?.toInt() ?? 0;
+    final rocAucVal = (val['roc_auc'] as num?)?.toDouble() ?? 0.0;
 
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -47,6 +80,65 @@ class ModelGovernanceView extends ConsumerWidget {
             _metricCard('ROC-AUC', val['roc_auc']),
             _metricCard('Brier Score', val['brier_score']),
           ],
+        ),
+
+        const SizedBox(height: 16),
+
+        // Deep Learning Ensemble, Hybrid RAG & Kubernetes Governance
+        GlassCard(
+          borderColor: PharmaLeadColors.infoSky.withValues(alpha: 0.55),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SectionHeader(
+                icon: Icons.hub_outlined,
+                title: 'Deep Learning Ensemble & Hybrid RAG Governance',
+                subtitle: 'XGBoost + PyTorch Stacking · Dense+BM25+RRF Vector Store',
+                accentColor: PharmaLeadColors.infoSky,
+                trailing: StatusBadge(
+                  label: k8sActive ? 'K8s · $podName' : 'Docker · $podName',
+                  color: k8sActive
+                      ? PharmaLeadColors.compliantGreen
+                      : PharmaLeadColors.clinicalTealBright,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  StatusBadge(
+                    label:
+                        'Ensemble: ${ml['ml_ensemble'] ?? 'xgboost_pytorch_stacked'} · AUC ${rocAucVal.toStringAsFixed(4)}',
+                    color: PharmaLeadColors.clinicalTealBright,
+                  ),
+                  StatusBadge(
+                    label: 'RAG (${ml['rag_mode'] ?? 'hybrid_neural_rrf'}): $ragChunks Vectors',
+                    color: PharmaLeadColors.infoSky,
+                  ),
+                  FilledButton.icon(
+                    onPressed: _retraining ? null : _handleRetrain,
+                    icon: const Icon(Icons.model_training, size: 18),
+                    label: Text(
+                      _retraining
+                          ? 'Retraining Ensemble...'
+                          : 'Retrain Neural + XGBoost Ensemble',
+                    ),
+                  ),
+                ],
+              ),
+              if (_retrainMessage != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _retrainMessage!,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: PharmaLeadColors.clinicalTealBright,
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
 
         const SizedBox(height: 16),
@@ -114,7 +206,7 @@ class ModelGovernanceView extends ConsumerWidget {
               ),
               const SizedBox(height: 12),
               FilledButton.icon(
-                onPressed: () => _pickAndImportCsv(context, ref),
+                onPressed: () => _pickAndImportCsv(context),
                 icon: const Icon(Icons.upload_file),
                 label: const Text('Pick & Upload CSV File'),
               ),

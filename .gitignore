@@ -13,6 +13,8 @@ backend/serviceAccountKey.json
 *.joblib
 backend/ml/*.joblib
 
+
+
 # Flutter / Dart Build & Runner Artifacts
 sales-mobile-app/build/
 sales-mobile-app/.dart_tool/

@@ -247,6 +247,11 @@ class InstitutionApiClient {
     return Map<String, dynamic>.from(resp.data as Map);
   }
 
+  Future<Map<String, dynamic>> retrainEnsemble() async {
+    final resp = await _dio.post('/api/ml/retrain', data: {});
+    return Map<String, dynamic>.from(resp.data as Map);
+  }
+
   Future<Map<String, dynamic>> submitMlFeedback(String leadId, bool isPositive) async {
     final resp = await _dio.post(
       '/api/ml/feedback',

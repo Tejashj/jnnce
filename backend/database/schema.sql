@@ -472,3 +472,23 @@ CREATE TABLE IF NOT EXISTS msl_inquiries (
 );
 
 CREATE INDEX IF NOT EXISTS idx_msl_inquiries_org ON msl_inquiries (org_id, doctor_id, created_at DESC);
+
+-- ----------------------------------------------------------------------------
+-- 19. rag_vectors (Org-scoped Dense Neural Embeddings for Hybrid RAG)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS rag_vectors (
+    vector_id TEXT PRIMARY KEY,
+    tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    org_id TEXT NOT NULL DEFAULT 'org_default_pharma',
+    source_type TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    content TEXT NOT NULL,
+    embedding_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    metadata_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    embedding_dim INTEGER NOT NULL DEFAULT 128,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_rag_vectors_org ON rag_vectors (org_id, source_type);

@@ -1,0 +1,38 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: pharmalead-discovery-agent
+  namespace: pharmalead-prod
+  labels:
+    app: pharmalead-discovery-agent
+spec:
+  schedule: "0 */6 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels:
+            app: pharmalead-discovery-agent
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: discovery-agent
+              image: pharmalead-ai-discovery-agent:latest
+              imagePullPolicy: IfNotPresent
+              command: ["python", "agent.py", "--once"]
+              envFrom:
+                - configMapRef:
+                    name: pharmalead-config
+                - secretRef:
+                    name: pharmalead-secrets
+                    optional: true
+              resources:
+                requests:
+                  cpu: "100m"
+                  memory: "192Mi"
+                limits:
+                  cpu: "400m"
+                  memory: "512Mi"

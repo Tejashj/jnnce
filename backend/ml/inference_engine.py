@@ -27,6 +27,12 @@ import networkx as nx
 import numpy as np
 import pandas as pd
 
+from backend.ml.deep_lead_ensemble import (
+    blend_ensemble_prob,
+    load_pytorch_lead_net,
+    predict_pytorch_prob,
+)
+
 ML_DIR = Path(__file__).resolve().parent
 MODEL_PATH = ML_DIR / "lead_scoring_model.joblib"
 SHAP_EXPLAINER_PATH = ML_DIR / "shap_explainer.joblib"
@@ -61,14 +67,21 @@ _DEFAULTS: dict[str, Any] = {
 
 
 @lru_cache(maxsize=1)
-def _load_artifacts() -> tuple[dict[str, Any], Any]:
+def _load_artifacts() -> tuple[dict[str, Any], Any, Any]:
     if not MODEL_PATH.exists() or not SHAP_EXPLAINER_PATH.exists():
         raise FileNotFoundError(
             "Trained model artifacts not found. Run `python backend/ml/train_models.py` first."
         )
     artifact = joblib.load(MODEL_PATH)
     explainer = joblib.load(SHAP_EXPLAINER_PATH)
-    return artifact, explainer
+    expected_dim = len(artifact.get("feature_names") or [])
+    nn_model = load_pytorch_lead_net(expected_dim) if expected_dim > 0 else None
+    return artifact, explainer, nn_model
+
+
+def reload_model_artifacts() -> None:
+    """Clear LRU cache after online XGBoost + PyTorch retraining."""
+    _load_artifacts.cache_clear()
 
 
 def _normalize_lead(lead_dict: dict[str, Any]) -> dict[str, Any]:
@@ -175,18 +188,25 @@ def _format_shap_label(feature_name: str, shap_val: float, lead: dict[str, Any])
     return f"{sign} {desc}"
 
 
-def _predict_ml_prob(artifact: dict[str, Any], lead: dict[str, Any]) -> tuple[float, np.ndarray]:
+def _predict_ml_prob(
+    artifact: dict[str, Any],
+    lead: dict[str, Any],
+    nn_model: Any = None,
+) -> tuple[float, float, float | None, np.ndarray]:
     feature_cols = artifact["numeric_features"] + artifact["categorical_features"]
     df_row = pd.DataFrame([{col: lead[col] for col in feature_cols}])
     X_proc = artifact["preprocessor"].transform(df_row)
-    prob = float(artifact["calibrated_model"].predict_proba(X_proc)[0, 1])
-    return prob, X_proc
+    xgb_prob = float(artifact["calibrated_model"].predict_proba(X_proc)[0, 1])
+    nn_prob = predict_pytorch_prob(nn_model, X_proc)
+    stacked_prob = blend_ensemble_prob(xgb_prob, nn_prob)
+    return stacked_prob, xgb_prob, nn_prob, X_proc
 
 
 def _compute_counterfactuals(
     artifact: dict[str, Any],
     lead: dict[str, Any],
     current_ml_score: float,
+    nn_model: Any = None,
 ) -> list[dict[str, Any]]:
     """Test single-feature perturbations to find exact actions that boost lead score."""
     candidates: list[tuple[str, dict[str, Any]]] = []
@@ -230,7 +250,7 @@ def _compute_counterfactuals(
     recommendations: list[dict[str, Any]] = []
     for action_desc, patch in candidates:
         perturbed = {**lead, **patch}
-        new_prob, _ = _predict_ml_prob(artifact, perturbed)
+        new_prob, _, _, _ = _predict_ml_prob(artifact, perturbed, nn_model=nn_model)
         new_score = round(new_prob * 100.0, 2)
         delta = round(new_score - current_ml_score, 2)
         if delta > 0:
@@ -252,15 +272,17 @@ def evaluate_lead(
     custom_weights: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """
-    Evaluate a single lead with both Configurable Rules Score and Trained XGBoost Score,
-    top 4 SHAP attributions, AI confidence (with <70% HITL flag), and counterfactuals.
+    Evaluate a single lead with Configurable Rules Score, Stacked XGBoost + PyTorch Score,
+    top 4 SHAP attributions, AI/ensemble confidence (<70% HITL flag), and counterfactuals.
     """
-    artifact, explainer = _load_artifacts()
+    artifact, explainer, nn_model = _load_artifacts()
     lead = _normalize_lead(lead_dict)
 
     rules_score = compute_rules_score(lead, custom_weights=custom_weights)
-    ml_prob, X_proc = _predict_ml_prob(artifact, lead)
+    ml_prob, xgb_prob, nn_prob, X_proc = _predict_ml_prob(artifact, lead, nn_model=nn_model)
     ml_score = round(ml_prob * 100.0, 2)
+    xgb_score = round(xgb_prob * 100.0, 2)
+    nn_score = round((nn_prob if nn_prob is not None else xgb_prob) * 100.0, 2)
 
     # SHAP attributions
     shap_values = explainer.shap_values(X_proc)
@@ -276,13 +298,18 @@ def evaluate_lead(
         for idx in top_indices
     ]
 
-    # AI Confidence: combines decision margin from 0.5 and rules-vs-ML agreement
-    margin_conf = abs(ml_prob - 0.5) * 2.0  # 0.0 at 50%, 1.0 at 0%/100%
+    # AI Confidence: combines decision margin from 0.5, rules-vs-ML agreement, and XGB-vs-NN agreement
+    margin_conf = abs(ml_prob - 0.5) * 2.0
     agreement = 1.0 - abs((rules_score / 100.0) - ml_prob)
+    model_agreement = 1.0 - abs(xgb_prob - (nn_prob if nn_prob is not None else xgb_prob))
     ai_confidence = round(float(np.clip(0.55 * margin_conf + 0.45 * agreement, 0.0, 1.0)), 4)
+    ensemble_confidence = round(
+        float(np.clip(0.45 * margin_conf + 0.30 * agreement + 0.25 * model_agreement, 0.0, 1.0)),
+        4,
+    )
     requires_human_review = ai_confidence < 0.70
 
-    counterfactuals = _compute_counterfactuals(artifact, lead, ml_score)
+    counterfactuals = _compute_counterfactuals(artifact, lead, ml_score, nn_model=nn_model)
 
     if ml_score >= 75.0:
         priority = "Hot"
@@ -294,6 +321,10 @@ def evaluate_lead(
     return {
         "rules_score": rules_score,
         "ml_score": ml_score,
+        "xgboost_score": xgb_score,
+        "neural_net_score": nn_score,
+        "ensemble_confidence": ensemble_confidence,
+        "ml_ensemble": "xgboost_pytorch_stacked" if nn_prob is not None else "xgboost_calibrated",
         "conversion_probability": round(ml_prob, 4),
         "priority": priority,
         "ai_confidence": ai_confidence,

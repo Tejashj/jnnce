@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pharmalead-config
+  namespace: pharmalead-prod
+data:
+  FIREBASE_PROJECT_ID: "jnnce-785af"
+  REDIS_URL: "redis://redis-service:6379/0"
+  DATABASE_MODE: "local_sqlite"
+  RAG_EMBEDDING_MODEL: "sentence-transformers/all-MiniLM-L6-v2"
+  KUBERNETES_ACTIVE: "true"
+  PHARMALEAD_API_URL: "http://backend-service:8000"
+  PYTHONPATH: "/app"

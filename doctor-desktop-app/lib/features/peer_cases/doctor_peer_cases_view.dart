@@ -288,17 +288,30 @@ class _DoctorPeerCasesViewState extends ConsumerState<DoctorPeerCasesView> {
                 ],
                 if (result != null) ...[
                   const SizedBox(height: 12),
-                  Text(
-                    'Matched ${recs.length} Safety-Verified Protocol(s) · Filtered Unsafe: ${result['filtered_unsafe_count'] ?? 0}',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFF94A3B8),
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Matched ${recs.length} Safety-Verified Protocol(s) · Filtered Unsafe: ${result['filtered_unsafe_count'] ?? 0}',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF94A3B8),
+                          ),
+                        ),
+                      ),
+                      if (result['retrieval_mode'] != null)
+                        StatusBadge(
+                          label: 'RAG: ${result['retrieval_mode']}',
+                          color: PharmaLeadColors.infoSky,
+                        ),
+                    ],
                   ),
                   const SizedBox(height: 8),
                   ...recs.map((raw) {
                     final r = Map<String, dynamic>.from(raw as Map);
+                    final rerank = (r['rerank_confidence'] as num?)?.toDouble();
+                    final dense = (r['dense_score'] as num?)?.toDouble();
                     return GlassCard(
                       margin: const EdgeInsets.only(bottom: 8),
                       padding: const EdgeInsets.all(12),
@@ -314,6 +327,14 @@ class _DoctorPeerCasesViewState extends ConsumerState<DoctorPeerCasesView> {
                                   style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
                                 ),
                               ),
+                              if (rerank != null) ...[
+                                StatusBadge(
+                                  label:
+                                      'RRF ${(rerank * 100).toStringAsFixed(0)}%${dense != null ? ' · Dense ${(dense * 100).toStringAsFixed(0)}%' : ''}',
+                                  color: PharmaLeadColors.infoSky,
+                                ),
+                                const SizedBox(width: 6),
+                              ],
                               StatusBadge(
                                 label: '${r['case_similarity_pct']}% Match · SAFE',
                                 color: PharmaLeadColors.clinicalTealBright,

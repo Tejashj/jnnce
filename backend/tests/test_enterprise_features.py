@@ -825,6 +825,222 @@ class TestEnterpriseFeatures(unittest.TestCase):
         self.assertEqual(linked.json()["rep_id"], pre.json()["rep"]["id"])
         self.assertEqual(linked.json()["firebase_uid"], "uid-rep-ananya")
 
+    def test_hybrid_rag_dense_sparse_rrf_and_flashcard_bi_endpoints(self) -> None:
+        org = self.client.post(
+            "/api/auth/org-signup",
+            json={
+                "name": "RagNeural Pharma",
+                "license_no": "DL-KA-2026-9901",
+                "firebase_id_token": "dev:uid-rag-01:rag@neuralpharma.in",
+            },
+        ).json()
+        headers = {"X-Org-ID": org["org_id"]}
+
+        prod = self.client.post(
+            "/api/products/register",
+            headers=headers,
+            json={
+                "sku_code": "RX-ATOR-20",
+                "name": "AtorvaShield 20mg",
+                "composition": "Atorvastatin Calcium 20mg",
+                "track_type": "Rx",
+                "rx_required": True,
+                "target_age_groups": ["adult_18_64", "geriatric_65_plus"],
+                "approved_indications": "Primary hypercholesterolemia and ASCVD risk reduction",
+            },
+        )
+        self.assertEqual(prod.status_code, 200)
+        self.assertTrue(prod.json().get("rag_indexed"))
+
+        lead_res = self.client.post(
+            "/api/leads/ingest",
+            headers=headers,
+            json={
+                "full_name": "Dr. Aravind Rao",
+                "organization_name": "City Heart Care",
+                "organization_type": "Hospital",
+                "track_type": "Rx",
+                "specialty": "Cardiology",
+                "product_interest": "Atorvastatin 20mg",
+            },
+        ).json()
+        lead_id = lead_res["lead"]["id"]
+
+        bi_res = self.client.post(
+            "/api/bi/ask",
+            headers=headers,
+            json={"question": "What are the indications for Atorvastatin RX-ATOR-20?"},
+        )
+        self.assertEqual(bi_res.status_code, 200)
+        bi_body = bi_res.json()
+        self.assertEqual(bi_body["retrieval_mode"], "hybrid_neural_rrf")
+        self.assertIn("dense_score", bi_body)
+        self.assertIn("sparse_score", bi_body)
+        self.assertIn("rerank_confidence", bi_body)
+        self.assertGreater(bi_body["sparse_score"], 0.0)
+
+        fc_res = self.client.post(
+            f"/api/leads/{lead_id}/flashcard",
+            headers=headers,
+            json={"language": "en"},
+        )
+        self.assertEqual(fc_res.status_code, 200)
+        fc_body = fc_res.json()
+        self.assertEqual(fc_body["retrieval_mode"], "hybrid_neural_rrf")
+        self.assertIn("rerank_confidence", fc_body)
+
+    def test_pytorch_xgboost_stacked_ensemble_and_retrain(self) -> None:
+        health = self.client.get("/health").json()
+        self.assertEqual(health["ml_ensemble"], "xgboost_pytorch_stacked")
+        self.assertEqual(health["rag_mode"], "hybrid_neural_rrf")
+
+        org = self.client.post(
+            "/api/auth/org-signup",
+            json={
+                "name": "EnsembleML Biotech",
+                "license_no": "DL-MH-2026-9902",
+                "firebase_id_token": "dev:uid-ens-01:ens@biotech.in",
+            },
+        ).json()
+        headers = {"X-Org-ID": org["org_id"]}
+
+        ingest = self.client.post(
+            "/api/leads/ingest",
+            headers=headers,
+            json={
+                "full_name": "Dr. Meera Iyer",
+                "organization_name": "Apollo Oncology Center",
+                "organization_type": "Hospital",
+                "track_type": "Rx",
+                "specialty": "Oncology",
+                "is_dept_head": True,
+                "kol_connected": True,
+                "requested_sample_or_scheme": True,
+            },
+        ).json()
+        ev = ingest["evaluation"]
+        self.assertIn("xgboost_score", ev)
+        self.assertIn("neural_net_score", ev)
+        self.assertIn("ensemble_confidence", ev)
+        self.assertEqual(ev["ml_ensemble"], "xgboost_pytorch_stacked")
+
+        lead_id = ingest["lead"]["id"]
+        self.client.patch(
+            f"/api/leads/{lead_id}/stage",
+            headers=headers,
+            json={"stage": "Closed_Won", "estimated_value_inr": 95000.0},
+        )
+
+        retrain = self.client.post("/api/ml/retrain", headers=headers, json={})
+        self.assertEqual(retrain.status_code, 200)
+        r_body = retrain.json()
+        self.assertTrue(r_body["retrained"])
+        self.assertGreater(r_body["roc_auc"], 0.65)
+        self.assertLess(r_body["brier_score"], 0.30)
+        self.assertGreaterEqual(r_body["sample_count"], 100)
+        self.assertGreaterEqual(r_body["org_feedback_rows_used"], 1)
+
+    def test_gru_inventory_forecaster_and_multilabel_safety_classifier(self) -> None:
+        org = self.client.post(
+            "/api/auth/org-signup",
+            json={
+                "name": "TemporalPV Pharma",
+                "license_no": "DL-DL-2026-9903",
+                "firebase_id_token": "dev:uid-tmp-01:tmp@pharma.in",
+            },
+        ).json()
+        headers = {"X-Org-ID": org["org_id"]}
+        today = datetime.now(timezone.utc).date()
+
+        self.client.post(
+            "/api/inventory/batches",
+            headers=headers,
+            json={
+                "product_code": "RX-GRU-10",
+                "batch_number": "GRU-B1",
+                "stock_quantity": 25,
+                "storage_condition": "2-8C Cold Chain",
+                "max_storage_days": 180,
+                "manufactured_date": (today - timedelta(days=90)).isoformat(),
+                "expiry_date": (today + timedelta(days=90)).isoformat(),
+                "daily_burn_rate": 5.0,
+            },
+        )
+        inv = self.client.get("/api/inventory/status", headers=headers).json()
+        batch = inv["batches"][0]
+        self.assertEqual(batch["forecast_model"], "pytorch_gru_v1")
+        self.assertIn("recommended_reorder_units", batch)
+        self.assertGreater(batch["recommended_reorder_units"], 0)
+
+        lead = self.client.post(
+            "/api/leads/ingest",
+            headers=headers,
+            json={
+                "full_name": "Dr. Nithin Gowda",
+                "organization_name": "Bengaluru Neuro Clinic",
+                "organization_type": "Clinic",
+                "track_type": "Rx",
+                "specialty": "Neurology",
+            },
+        ).json()["lead"]
+
+        debrief = self.client.post(
+            f"/api/leads/{lead['id']}/debrief",
+            headers=headers,
+            json={
+                "transcript": "Doctor wants formulary empanelment but noted severe rash adverse reaction and off-label question.",
+                "language": "en",
+            },
+        )
+        self.assertEqual(debrief.status_code, 200)
+        d_body = debrief.json()
+        self.assertTrue(d_body["adr_detected"])
+        self.assertIn("adr_safety_signal", d_body["detected_intents"])
+        self.assertIn("formulary_intent", d_body["detected_intents"])
+
+        redteam = self.client.post(
+            "/api/compliance/redteam",
+            headers=headers,
+            json={
+                "draft_text": "Guaranteed cure for diabetes with luxury hotel hospitality and free flight.",
+                "track_type": "Rx",
+            },
+        )
+        self.assertEqual(redteam.status_code, 200)
+        self.assertTrue(redteam.json()["blocked"])
+        self.assertIn("ucpmp_inducement", redteam.json()["detected_intents"])
+
+    def test_kubernetes_manifests_and_helm_chart_validation(self) -> None:
+        from pathlib import Path
+        import yaml
+
+        repo_root = Path(__file__).resolve().parents[2]
+        k8s_dir = repo_root / "k8s"
+        expected_k8s = [
+            "namespace.yaml",
+            "configmap.yaml",
+            "secret.example.yaml",
+            "redis.yaml",
+            "backend.yaml",
+            "worker.yaml",
+            "discovery-agent-cronjob.yaml",
+            "ingress.yaml",
+        ]
+        for fname in expected_k8s:
+            fpath = k8s_dir / fname
+            self.assertTrue(fpath.is_file(), f"Missing k8s manifest: {fname}")
+            docs = list(yaml.safe_load_all(fpath.read_text(encoding="utf-8")))
+            self.assertTrue(all(isinstance(d, dict) and "kind" in d for d in docs))
+
+        helm_dir = repo_root / "helm" / "pharmalead-ai"
+        chart = yaml.safe_load((helm_dir / "Chart.yaml").read_text(encoding="utf-8"))
+        values = yaml.safe_load((helm_dir / "values.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(chart["name"], "pharmalead-ai")
+        self.assertEqual(values["firebase"]["projectId"], "jnnce-785af")
+        self.assertGreaterEqual(values["backend"]["autoscaling"]["maxReplicas"], 8)
+        self.assertTrue((helm_dir / "templates" / "backend.yaml").is_file())
+        self.assertTrue((helm_dir / "templates" / "cronjob-ingress.yaml").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

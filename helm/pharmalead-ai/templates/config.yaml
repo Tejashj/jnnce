@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-config
+  namespace: {{ .Release.Namespace }}
+data:
+  FIREBASE_PROJECT_ID: {{ .Values.firebase.projectId | quote }}
+  REDIS_URL: "redis://redis-service:{{ .Values.redis.port }}/0"
+  DATABASE_MODE: {{ .Values.database.mode | quote }}
+  RAG_EMBEDDING_MODEL: {{ .Values.rag.embeddingModel | quote }}
+  KUBERNETES_ACTIVE: "true"
+  PHARMALEAD_API_URL: "http://backend-service:{{ .Values.backend.port }}"
+  PYTHONPATH: "/app"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ .Release.Name }}-secrets
+  namespace: {{ .Release.Namespace }}
+type: Opaque
+stringData:
+  FIREBASE_WEB_API_KEY: {{ .Values.firebase.webApiKey | quote }}
+  SUPABASE_URL: {{ .Values.database.supabaseUrl | quote }}
+  SUPABASE_SERVICE_ROLE_KEY: {{ .Values.database.supabaseServiceRoleKey | quote }}
+  GROQ_API_KEY: {{ .Values.llm.groqApiKey | quote }}
+  GEMINI_API_KEY: {{ .Values.llm.geminiApiKey | quote }}

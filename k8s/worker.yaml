@@ -1,0 +1,61 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pharmalead-worker
+  namespace: pharmalead-prod
+  labels:
+    app: pharmalead-worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pharmalead-worker
+  template:
+    metadata:
+      labels:
+        app: pharmalead-worker
+    spec:
+      containers:
+        - name: worker
+          image: pharmalead-ai-worker:latest
+          imagePullPolicy: IfNotPresent
+          workingDir: /app/backend
+          command: ["python", "worker.py"]
+          envFrom:
+            - configMapRef:
+                name: pharmalead-config
+            - secretRef:
+                name: pharmalead-secrets
+                optional: true
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          resources:
+            requests:
+              cpu: "150m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "1Gi"
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: pharmalead-worker-hpa
+  namespace: pharmalead-prod
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: pharmalead-worker
+  minReplicas: 1
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 75

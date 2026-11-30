@@ -260,9 +260,29 @@ class _ActionDrawerScreenState extends ConsumerState<ActionDrawerScreen> {
               margin: const EdgeInsets.only(bottom: 12),
               padding: const EdgeInsets.all(12),
               borderColor: PharmaLeadColors.signalOrange.withValues(alpha: 0.65),
-              child: Text(
-                _statusNote!,
-                style: const TextStyle(color: PharmaLeadColors.warmWarning, fontSize: 13),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _statusNote!,
+                    style: const TextStyle(color: PharmaLeadColors.warmWarning, fontSize: 13),
+                  ),
+                  if (_statusNote!.contains('Intents:')) ...[
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: _statusNote!
+                          .split('Intents:')
+                          .last
+                          .split(',')
+                          .map((s) => s.trim())
+                          .where((s) => s.isNotEmpty)
+                          .map((tag) => StatusBadge(label: tag))
+                          .toList(),
+                    ),
+                  ],
+                ],
               ),
             ),
           GlassCard(
@@ -283,7 +303,9 @@ class _ActionDrawerScreenState extends ConsumerState<ActionDrawerScreen> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '${widget.lead.specialty.replaceAll('_', ' ')} · ML Score ${widget.lead.mlScore.toStringAsFixed(1)}',
+                  widget.lead.xgboostScore != null && widget.lead.neuralNetScore != null
+                      ? '${widget.lead.specialty.replaceAll('_', ' ')} · Stacked ${widget.lead.mlScore.toStringAsFixed(1)} (XGB ${widget.lead.xgboostScore!.toStringAsFixed(0)} + PyTorch ${widget.lead.neuralNetScore!.toStringAsFixed(0)})'
+                      : '${widget.lead.specialty.replaceAll('_', ' ')} · XGB+PyTorch Stacked ${widget.lead.mlScore.toStringAsFixed(1)}',
                   style: PharmaLeadTheme.numericStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,

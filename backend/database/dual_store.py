@@ -377,6 +377,21 @@ CREATE TABLE IF NOT EXISTS msl_inquiries (
     msl_sla_hours INTEGER NOT NULL DEFAULT 4,
     created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS rag_vectors (
+    vector_id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    org_id TEXT NOT NULL DEFAULT 'org_default_pharma',
+    source_type TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    content TEXT NOT NULL,
+    embedding_json TEXT NOT NULL DEFAULT '[]',
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    embedding_dim INTEGER NOT NULL DEFAULT 128,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 """
 
 _TABLE_PK: dict[str, str] = {
@@ -386,10 +401,11 @@ _TABLE_PK: dict[str, str] = {
     "doctors": "doctor_id",
     "doctor_sample_requests": "request_id",
     "msl_inquiries": "inquiry_id",
+    "rag_vectors": "vector_id",
 }
 
-_JSON_ARRAY_FIELDS = {"specialty_tags", "violated_rules", "peculiar_flags"}
-_JSON_DICT_FIELDS = {"age_group_suitability"}
+_JSON_ARRAY_FIELDS = {"specialty_tags", "violated_rules", "peculiar_flags", "embedding_json"}
+_JSON_DICT_FIELDS = {"age_group_suitability", "metadata_json"}
 _BOOL_FIELDS = {
     "is_active",
     "is_available",
@@ -1312,3 +1328,22 @@ class DualStore:
             },
         )
         return saved
+
+    def upsert_rag_vector(self, vector_data: dict[str, Any]) -> dict[str, Any]:
+        """Persist an L2-normalized embedding vector record scoped to `org_id`."""
+        now = _utc_now_iso()
+        payload = {**vector_data}
+        payload.setdefault("org_id", "org_default_pharma")
+        payload.setdefault("created_at", now)
+        payload["updated_at"] = now
+        return self._upsert_row("rag_vectors", payload)
+
+    def list_rag_vectors(
+        self,
+        org_id: str,
+        source_type: str | None = None,
+    ) -> list[dict[str, Any]]:
+        filters: dict[str, Any] = {"org_id": org_id}
+        if source_type:
+            filters["source_type"] = source_type
+        return self._select_rows("rag_vectors", filters)

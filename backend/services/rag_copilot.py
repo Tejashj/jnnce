@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 
 from backend.database.dual_store import DualStore
+from backend.ml.hybrid_rag import get_hybrid_rag_engine
 
 _LANGUAGE_LABELS = {"en": "English", "kn": "Kannada", "hi": "Hindi"}
 
@@ -95,6 +96,54 @@ def generate_opd_flashcard(
         "product_name": name,
         "bullets": bullets,
         "tts_script": llm_summary or tts_script,
+        "retrieval_mode": "hybrid_neural_rrf",
+    }
+
+
+def generate_lead_flashcard(
+    store: DualStore,
+    org_id: str,
+    tenant_id: str,
+    lead: dict[str, Any],
+    product: dict[str, Any],
+    language: str = "en",
+) -> dict[str, Any]:
+    """Generate a lead-tailored OPD flashcard or OTC pitch grounded via Hybrid Dense+Sparse RAG."""
+    rag = get_hybrid_rag_engine()
+    query = (
+        f"{lead.get('specialty', '')} {lead.get('track_type', 'Rx')} "
+        f"{product.get('name', '')} {product.get('composition', '')} "
+        f"{lead.get('product_interest', '')}"
+    )
+    rag_res = rag.search(store, org_id=org_id, query=query, top_k=3, tenant_id=tenant_id)
+    top_chunk = rag_res["results"][0] if rag_res["results"] else None
+
+    if lead.get("track_type") == "OTC":
+        base = generate_otc_trade_pitch(product, lead.get("organization_name") or lead.get("full_name", "Pharmacy"))
+    else:
+        base = generate_opd_flashcard(
+            product,
+            lead.get("full_name", "Doctor"),
+            lead.get("specialty") or "General Medicine",
+        )
+
+    return {
+        **base,
+        "lead_id": lead.get("id"),
+        "language": language if language in _LANGUAGE_LABELS else "en",
+        "retrieval_mode": "hybrid_neural_rrf",
+        "dense_score": top_chunk["dense_score"] if top_chunk else 0.0,
+        "sparse_score": top_chunk["sparse_score"] if top_chunk else 0.0,
+        "rerank_confidence": top_chunk["rerank_confidence"] if top_chunk else 0.0,
+        "citations": [
+            {
+                "source_type": c["source_type"],
+                "source_id": c["source_id"],
+                "title": c["title"],
+                "rerank_confidence": c["rerank_confidence"],
+            }
+            for c in rag_res["results"]
+        ],
     }
 
 
@@ -170,14 +219,25 @@ def answer_natural_language_bi(
     store: DualStore,
     tenant_id: str,
     question: str,
+    org_id: str | None = None,
 ) -> dict[str, Any]:
-    """Translate plain-English manager BI questions into live relational store summaries."""
+    """Translate plain-English manager BI questions into live relational store + Hybrid RAG answers."""
     q = question.lower()
     leads = store._select_rows("leads", {"tenant_id": tenant_id})
     reps = store._select_rows("sales_reps", {"tenant_id": tenant_id})
     compliance = store._select_rows("compliance_logs", {"tenant_id": tenant_id})
     aes = store._select_rows("pharmacovigilance_ae", {"tenant_id": tenant_id})
     stockouts = store._select_rows("pharmacy_stockouts", {"tenant_id": tenant_id})
+
+    resolved_org = org_id or (leads[0].get("org_id") if leads else "org_default_pharma")
+    rag_res = get_hybrid_rag_engine().search(
+        store,
+        org_id=str(resolved_org),
+        query=question,
+        top_k=3,
+        tenant_id=tenant_id,
+    )
+    top_hit = rag_res["results"][0] if rag_res["results"] else None
 
     hot_leads = [l for l in leads if l.get("priority") == "Hot"]
     sla_breached = [l for l in leads if l.get("sla_breached")]
@@ -201,6 +261,12 @@ def answer_natural_language_bi(
     elif "stockout" in q or "pharmacy" in q:
         answer = f"{len(stockouts)} pharmacy stockout events reported across monitored city zones."
         sql_intent = "SELECT city_zone, count(*) FROM pharmacy_stockouts GROUP BY city_zone"
+    elif top_hit and top_hit["sparse_score"] > 0.25:
+        answer = (
+            f"Hybrid RAG Match ({top_hit['title']}): {top_hit['content'][:220]} "
+            f"| Pipeline: {len(leads)} leads ({rx_count} Rx, {otc_count} OTC)."
+        )
+        sql_intent = "SELECT * FROM rag_vectors WHERE org_id = :org_id ORDER BY rrf_score DESC"
     else:
         answer = (
             f"Pipeline Summary: {len(leads)} leads ({rx_count} Rx, {otc_count} OTC), "
@@ -213,6 +279,21 @@ def answer_natural_language_bi(
         "question": question,
         "sql_intent": sql_intent,
         "answer": answer,
+        "retrieval_mode": "hybrid_neural_rrf",
+        "dense_score": top_hit["dense_score"] if top_hit else 0.0,
+        "sparse_score": top_hit["sparse_score"] if top_hit else 0.0,
+        "rerank_confidence": top_hit["rerank_confidence"] if top_hit else 0.0,
+        "rag_citations": [
+            {
+                "source_type": c["source_type"],
+                "source_id": c["source_id"],
+                "title": c["title"],
+                "dense_score": c["dense_score"],
+                "sparse_score": c["sparse_score"],
+                "rerank_confidence": c["rerank_confidence"],
+            }
+            for c in rag_res["results"]
+        ],
         "metrics": {
             "total_leads": len(leads),
             "hot_leads": len(hot_leads),

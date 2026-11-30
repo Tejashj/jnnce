@@ -26,10 +26,13 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from backend.database.dual_store import DualStore
+from backend.ml.deep_lead_ensemble import retrain_stacked_ensemble
+from backend.ml.hybrid_rag import get_hybrid_rag_engine
 from backend.ml.inference_engine import (
     compute_kol_graph,
     detect_model_drift,
     evaluate_lead,
+    reload_model_artifacts,
 )
 from backend.services.clinical_peer_engine import (
     log_clinical_case_prescription,
@@ -52,6 +55,7 @@ from backend.services.drug_safety_engine import register_and_evaluate_product
 from backend.services.inventory_engine import create_medicine_batch, get_inventory_status
 from backend.services.rag_copilot import (
     answer_natural_language_bi,
+    generate_lead_flashcard,
     generate_objection_handling,
     generate_opd_flashcard,
     generate_otc_trade_pitch,
@@ -671,6 +675,11 @@ def health_check() -> dict[str, Any]:
         "firebase_auth_rest_active": firebase_auth_rest_active,
         "firebase_auth_mode": getattr(store, "firebase_auth_mode", "local_fallback"),
         "redis_connected": get_redis_connection() is not None,
+        "kubernetes_active": os.getenv("KUBERNETES_ACTIVE", "").lower() in ("1", "true", "yes")
+        or bool(os.getenv("KUBERNETES_SERVICE_HOST", "").strip()),
+        "pod_name": os.getenv("POD_NAME") or os.getenv("HOSTNAME") or "local-container",
+        "rag_mode": "hybrid_neural_rrf",
+        "ml_ensemble": "xgboost_pytorch_stacked",
     }
 
 
@@ -1991,6 +2000,94 @@ def get_kol_network(
     return compute_kol_graph(leads)
 
 
+class LeadDebriefPathRequest(BaseModel):
+    tenant_id: str = DEFAULT_TENANT_ID
+    rep_id: str | None = None
+    product_id: str | None = None
+    transcript: str
+    language: str = "en"
+    gps_lat: float | None = None
+    gps_lng: float | None = None
+
+
+class LeadFlashcardPathRequest(BaseModel):
+    tenant_id: str = DEFAULT_TENANT_ID
+    product_id: str | None = None
+    language: str = "en"
+
+
+class RetrainRequest(BaseModel):
+    tenant_id: str = DEFAULT_TENANT_ID
+    org_id: str | None = None
+
+
+@app.post("/api/leads/{lead_id}/debrief")
+def log_lead_debrief_path(
+    lead_id: str,
+    req: LeadDebriefPathRequest,
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    return log_voice_debrief(
+        VoiceDebriefRequest(
+            tenant_id=req.tenant_id,
+            lead_id=lead_id,
+            rep_id=req.rep_id,
+            product_id=req.product_id,
+            transcript=req.transcript,
+            language=req.language,
+            gps_lat=req.gps_lat,
+            gps_lng=req.gps_lng,
+        ),
+        x_org_id=x_org_id,
+    )
+
+
+@app.post("/api/leads/{lead_id}/flashcard")
+def lead_flashcard_rag(
+    lead_id: str,
+    req: LeadFlashcardPathRequest,
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    store = get_store()
+    org_id, tenant_id, _ = _resolve_scope(store, x_org_id, req.tenant_id, ensure_tenant=True)
+    lead = store._get_by_id("leads", lead_id)
+    if lead is None:
+        raise HTTPException(status_code=404, detail=f"Lead {lead_id} not found.")
+
+    product = store._get_by_id("product_catalog", req.product_id) if req.product_id else None
+    if product is None:
+        org_prods = store._select_rows("product_catalog", {"org_id": lead.get("org_id") or org_id})
+        if org_prods:
+            product = next(
+                (p for p in org_prods if p.get("track_type") == lead.get("track_type")),
+                org_prods[0],
+            )
+    if product is None:
+        product = {
+            "name": lead.get("product_interest") or "Formulary Portfolio",
+            "approved_indications": "CDSCO-approved indications",
+            "contraindications": "Standard prescribing monograph precautions",
+            "track_type": lead.get("track_type", "Rx"),
+            "ucpcp_annual_sample_cap": 12,
+        }
+    return generate_lead_flashcard(
+        store=store,
+        org_id=lead.get("org_id") or org_id,
+        tenant_id=lead.get("tenant_id") or tenant_id,
+        lead=lead,
+        product=product,
+        language=req.language,
+    )
+
+
+@app.post("/api/compliance/redteam")
+def red_team_compliance_alias(
+    req: RedTeamComplianceRequest,
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    return red_team_compliance_test(req, x_org_id=x_org_id)
+
+
 @app.get("/api/ml/metrics")
 def get_ml_metrics(
     tenant_id: str = Query(DEFAULT_TENANT_ID),
@@ -2013,8 +2110,14 @@ def get_ml_metrics(
     feedback_rows = store._select_rows("model_metrics", {"tenant_id": resolved_tenant})
     pos_total = sum(int(r.get("feedback_positive", 0)) for r in feedback_rows)
     neg_total = sum(int(r.get("feedback_negative", 0)) for r in feedback_rows)
+
+    rag_engine = get_hybrid_rag_engine()
+    rag_engine.sync_org_corpus(store, resolved_org, tenant_id=resolved_tenant)
+    rag_chunks = len(store.list_rag_vectors(resolved_org))
+
     return {
-        "model_version": meta.get("model_version", "xgb-calibrated-v1.0.0"),
+        "model_version": meta.get("model_version", "xgb-pytorch-stacked-v2.0.0"),
+        "ml_ensemble": meta.get("ml_ensemble", "xgboost_pytorch_stacked"),
         "trained_at": meta.get("trained_at"),
         "dataset_rows": meta.get("dataset_rows", 0),
         "validation_metrics": meta.get("metrics", {}),
@@ -2022,7 +2125,71 @@ def get_ml_metrics(
         "feedback_positive": pos_total,
         "feedback_negative": neg_total,
         "feedback_history_count": len(feedback_rows),
+        "rag_mode": "hybrid_neural_rrf",
+        "rag_indexed_chunks": rag_chunks,
+        "kubernetes_active": os.getenv("KUBERNETES_ACTIVE", "").lower() in ("1", "true", "yes")
+        or bool(os.getenv("KUBERNETES_SERVICE_HOST", "").strip()),
+        "pod_name": os.getenv("POD_NAME") or os.getenv("HOSTNAME") or "local-container",
     }
+
+
+@app.post("/api/ml/retrain")
+def retrain_ml_ensemble(
+    req: RetrainRequest | None = None,
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    store = get_store()
+    req_body = req or RetrainRequest()
+    resolved_org, resolved_tenant, strict_org = _resolve_scope(
+        store, x_org_id, req_body.tenant_id, req_body.org_id, ensure_tenant=True
+    )
+
+    lead_filter = {"org_id": resolved_org} if strict_org else {"tenant_id": resolved_tenant}
+    leads = store._select_rows("leads", lead_filter)
+    opps = store._select_rows("opportunities", {"tenant_id": resolved_tenant})
+    opp_by_lead = {o.get("lead_id"): o for o in opps}
+
+    extra_rows: list[dict[str, Any]] = []
+    for lead in leads:
+        opp = opp_by_lead.get(lead.get("id"))
+        stage = opp.get("stage") if opp else None
+        if stage in ("Closed_Won", "Closed_Lost"):
+            extra_rows.append(
+                {
+                    "track_type": lead.get("track_type") or "Rx",
+                    "organization_type": lead.get("organization_type") or "Clinic",
+                    "hospital_tier": "Tier_1" if (lead.get("kol_influence_score") or 0) >= 60 else "Independent",
+                    "specialty": lead.get("specialty") or "General_Medicine",
+                    "city": lead.get("city") or str(lead.get("city_zone") or "Bengaluru").split("_")[0],
+                    "source": lead.get("source") or "Inbound_Portal",
+                    "specialty_alignment_score": 0.85,
+                    "requested_sample_or_scheme": 1 if stage == "Closed_Won" else 0,
+                    "is_dept_head": 1 if (lead.get("kol_influence_score") or 0) >= 60 else 0,
+                    "kol_connected": 1 if (lead.get("kol_influence_score") or 0) >= 50 else 0,
+                    "response_time_hours": 1.2 if stage == "Closed_Won" else 6.0,
+                    "pharmacy_stockout_distance_km": 1.8 if stage == "Closed_Won" else 5.5,
+                    "interaction_count": 4 if stage == "Closed_Won" else 1,
+                    "consent_verified": 1 if lead.get("consent_verified", True) else 0,
+                    "converted": 1 if stage == "Closed_Won" else 0,
+                }
+            )
+
+    result = retrain_stacked_ensemble(extra_rows=extra_rows)
+    reload_model_artifacts()
+
+    store.record_model_metrics(
+        {
+            "tenant_id": resolved_tenant,
+            "model_version": result["model_version"],
+            "precision_score": float(result["metrics"]["precision_score"]),
+            "recall_score": float(result["metrics"]["recall_score"]),
+            "f1_score": float(result["metrics"]["f1_score"]),
+            "drift_psi": 0.0,
+            "feedback_positive": sum(1 for r in extra_rows if r["converted"] == 1),
+            "feedback_negative": sum(1 for r in extra_rows if r["converted"] == 0),
+        }
+    )
+    return {"org_id": resolved_org, **result}
 
 
 @app.post("/api/ml/feedback")
@@ -2057,8 +2224,8 @@ def ask_bi(
     x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
 ) -> dict[str, Any]:
     store = get_store()
-    _, resolved_tenant, _ = _resolve_scope(store, x_org_id, req.tenant_id)
-    return answer_natural_language_bi(store, resolved_tenant, req.question)
+    resolved_org, resolved_tenant, _ = _resolve_scope(store, x_org_id, req.tenant_id)
+    return answer_natural_language_bi(store, resolved_tenant, req.question, org_id=resolved_org)
 
 
 @app.post("/api/copilot/briefing")

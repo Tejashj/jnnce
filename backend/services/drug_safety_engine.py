@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from backend.database.dual_store import DualStore
+from backend.ml.hybrid_rag import get_hybrid_rag_engine
 from backend.services.rag_copilot import _call_llm_if_configured
 
 AGE_GROUPS = (
@@ -454,6 +455,25 @@ def register_and_evaluate_product(
     # Always persist so the compliance block record & Safety Matrix remain auditable on the SKU,
     # while blocking dispatch & OTC promotion whenever safety_verdict == Blocked_Unsafe.
     saved_product = store.upsert_product(product_record)
+    get_hybrid_rag_engine().index_document(
+        store=store,
+        org_id=org_id,
+        tenant_id=tenant_id,
+        source_type="product_monograph",
+        source_id=sku_code,
+        title=f"{name} ({sku_code})",
+        content=(
+            f"SKU {sku_code} {name}. Track {track_type}. Composition: {composition}. "
+            f"Indications: {saved_product.get('approved_indications', '')}. "
+            f"Contraindications: {saved_product.get('contraindications', '')}. "
+            f"Safety Verdict: {evaluation['safety_verdict']}. {evaluation['xai_safety_rationale']}"
+        ),
+        metadata={
+            "sku_code": sku_code,
+            "track_type": track_type,
+            "safety_verdict": evaluation["safety_verdict"],
+        },
+    )
 
     return {
         "registered": not is_blocked,
@@ -466,4 +486,5 @@ def register_and_evaluate_product(
         "evaluation": evaluation,
         "compliance_log": compliance_log,
         "live_alert": live_alert,
+        "rag_indexed": True,
     }
