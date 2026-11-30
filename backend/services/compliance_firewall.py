@@ -366,11 +366,19 @@ def validate_and_record_doctor_sample_request(
             violated_rules=["cdsco_blocked_unsafe_product"],
         )
 
-    if product.get("is_controlled_sedative"):
+    rationale_lower = str(product.get("xai_safety_rationale") or "").lower()
+    if product.get("is_controlled_sedative") or "schedule-x" in rationale_lower or "schedule x" in rationale_lower:
         raise ComplianceBlockError(
-            f"UCPMP 2024 Violation: Controlled sedative/hypnotic '{product['name']}' cannot be requested as a free sample.",
+            f"UCPMP 2024 Violation: Controlled sedative/Schedule-X substance '{product['name']}' cannot be requested as a free sample.",
             regulation="UCPMP_2024",
             violated_rules=["ucpmp_controlled_sedative_block"],
+        )
+
+    if product.get("track_type") == "OTC" and not product.get("rx_required"):
+        raise ComplianceBlockError(
+            f"UCPMP 2024 Violation: Physician evaluation samples apply strictly to Rx drugs; '{product['name']}' is an unprescribed OTC item.",
+            regulation="UCPMP_2024",
+            violated_rules=["ucpmp_unprescribed_otc_sample_block"],
         )
 
     if patient_course_equiv > 3:

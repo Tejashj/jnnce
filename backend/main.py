@@ -165,12 +165,28 @@ class DoctorLoginRequest(BaseModel):
 
 class DoctorRegisterRequest(BaseModel):
     firebase_id_token: str | None = None
-    doctor_name: str = Field(..., min_length=1)
+    doctor_name: str | None = None
+    name: str | None = None
     kmc_reg_no: str = Field(..., min_length=1)
     specialty: str = Field(..., min_length=1)
     seniority: str = Field("Consultant", pattern="^(Senior_KOL|Consultant|Junior_Resident)$")
     hospital_name: str = Field(..., min_length=1)
     org_id: str | None = None
+
+
+class RepLoginRequest(BaseModel):
+    firebase_id_token: str | None = None
+
+
+class RepRegisterRequest(BaseModel):
+    firebase_id_token: str | None = None
+    name: str = Field(..., min_length=1)
+    phone: str | None = None
+    track: str = Field("MR_Rx", pattern="^(MR_Rx|Trade_OTC)$")
+    specialty: str | list[str] = "General_Medicine"
+    territory: str = Field(..., min_length=1)
+    org_id: str | None = None
+    max_capacity: int = Field(50, gt=0)
 
 
 class DoctorSampleRequest(BaseModel):
@@ -771,7 +787,13 @@ def org_login(req: OrgLoginRequest) -> Any:
     }
 
 
-def _resolve_doctor_workspace(store: DualStore, raw_org_ref: str | None, fallback_uid: str) -> tuple[str, str, str]:
+def _resolve_persona_workspace(
+    store: DualStore,
+    raw_org_ref: str | None,
+    fallback_prefix: str,
+    fallback_label: str,
+    fallback_uid: str,
+) -> tuple[str, str, str]:
     ref = (raw_org_ref or "").strip()
     if ref:
         org_row = store.get_organization(ref)
@@ -785,9 +807,54 @@ def _resolve_doctor_workspace(store: DualStore, raw_org_ref: str | None, fallbac
         return org_id, tenant_id, ref
 
     org_id, tenant_id, _ = _resolve_scope(
-        store, None, None, f"org_doc_{fallback_uid[:8]}", ensure_tenant=True
+        store, None, None, f"{fallback_prefix}_{fallback_uid[:8]}", ensure_tenant=True
     )
-    return org_id, tenant_id, "Clinical Workstation"
+    return org_id, tenant_id, fallback_label
+
+
+def _build_rep_payload(
+    *,
+    rep_id: str,
+    tenant_id: str,
+    org_id: str,
+    name: str,
+    email: str,
+    phone: str | None,
+    track: str,
+    specialty: str | list[str],
+    territory: str,
+    latitude: float | None = None,
+    longitude: float | None = None,
+    max_capacity: int = 50,
+    firebase_uid: str | None = None,
+) -> dict[str, Any]:
+    if isinstance(specialty, list):
+        specialty_tags = [str(s).strip() for s in specialty if str(s).strip()]
+    else:
+        specialty_tags = [s.strip() for s in str(specialty).split(",") if s.strip()]
+    if not specialty_tags:
+        specialty_tags = ["OTC_Retail"] if track == "Trade_OTC" else ["General_Medicine"]
+    payload: dict[str, Any] = {
+        "id": rep_id,
+        "tenant_id": tenant_id,
+        "org_id": org_id,
+        "name": name.strip(),
+        "email": email,
+        "phone": phone.strip() if phone else None,
+        "role_type": track,
+        "specialty_tags": specialty_tags,
+        "territory_zone": territory.strip(),
+        "lat": latitude,
+        "lng": longitude,
+        "active_lead_count": 0,
+        "max_capacity": max_capacity,
+        "is_available": True,
+        "historical_win_rate": 0.0,
+        "sla_compliance_rate": 1.0,
+    }
+    if firebase_uid:
+        payload["firebase_uid"] = firebase_uid
+    return payload
 
 
 @app.post("/api/auth/doctor-login")
@@ -868,14 +935,20 @@ def doctor_register(req: DoctorRegisterRequest) -> dict[str, Any]:
             detail=f"Doctor account for '{email}' is already registered.",
         )
 
-    org_id, tenant_id, org_name = _resolve_doctor_workspace(store, req.org_id, firebase_uid)
+    resolved_name = (req.doctor_name or req.name or "").strip()
+    if not resolved_name:
+        raise HTTPException(status_code=422, detail="Doctor name is required.")
+
+    org_id, tenant_id, org_name = _resolve_persona_workspace(
+        store, req.org_id, "org_doc", "Clinical Workstation", firebase_uid
+    )
     saved = store.upsert_doctor(
         {
             "tenant_id": tenant_id,
             "org_id": org_id,
             "firebase_uid": firebase_uid,
             "email": email,
-            "doctor_name": req.doctor_name.strip(),
+            "doctor_name": resolved_name,
             "kmc_reg_no": req.kmc_reg_no.strip(),
             "specialty": req.specialty.strip(),
             "seniority": req.seniority,
@@ -894,6 +967,152 @@ def doctor_register(req: DoctorRegisterRequest) -> dict[str, Any]:
         "org_code": org_row.get("org_code") if org_row else None,
         "email": saved["email"],
         "firebase_uid": saved["firebase_uid"],
+    }
+
+
+@app.post("/api/auth/rep-login")
+def rep_login(req: RepLoginRequest) -> Any:
+    store = get_store()
+    if not req.firebase_id_token or not req.firebase_id_token.strip():
+        raise HTTPException(
+            status_code=401,
+            detail="Verified Google/Firebase ID token is required for Sales Rep login.",
+        )
+
+    claims, auth_mode = _verify_request_firebase_token(store, req.firebase_id_token)
+    uid = str(claims.get("uid") or "").strip()
+    claim_email = str(claims.get("email") or "").strip().lower()
+
+    matched_rep: dict[str, Any] | None = None
+    if uid:
+        by_uid = store._select_rows("sales_reps", {"firebase_uid": uid})
+        if by_uid:
+            matched_rep = by_uid[0]
+    if matched_rep is None and claim_email:
+        by_email = store._select_rows("sales_reps", {"email": claim_email})
+        if by_email:
+            matched_rep = by_email[0]
+        else:
+            all_reps = store._select_rows("sales_reps")
+            for rep in all_reps:
+                if str(rep.get("email") or "").strip().lower() == claim_email:
+                    matched_rep = rep
+                    break
+
+    if matched_rep is None:
+        return JSONResponse(
+            status_code=404,
+            content={
+                "detail": "REP_NOT_REGISTERED",
+                "email": claim_email,
+                "firebase_uid": uid,
+            },
+        )
+
+    if uid and not matched_rep.get("firebase_uid"):
+        matched_rep = store.upsert_sales_rep({**matched_rep, "firebase_uid": uid})
+
+    org_row = store.get_organization(matched_rep["org_id"])
+    org_name = org_row["name"] if org_row else matched_rep["org_id"]
+    return {
+        "authenticated": True,
+        "auth_mode": auth_mode,
+        "rep": matched_rep,
+        "rep_id": matched_rep["id"],
+        "org_id": matched_rep["org_id"],
+        "tenant_id": matched_rep["tenant_id"],
+        "org_name": org_name,
+        "org_code": org_row.get("org_code") if org_row else None,
+        "email": matched_rep["email"],
+        "firebase_uid": matched_rep.get("firebase_uid") or uid,
+    }
+
+
+@app.post("/api/auth/rep-register")
+def rep_register(req: RepRegisterRequest) -> dict[str, Any]:
+    store = get_store()
+    if not req.firebase_id_token or not req.firebase_id_token.strip():
+        raise HTTPException(
+            status_code=401,
+            detail="Verified Google/Firebase ID token is required for Sales Rep registration.",
+        )
+
+    claims, auth_mode = _verify_request_firebase_token(store, req.firebase_id_token)
+    firebase_uid = str(claims.get("uid") or "").strip()
+    email = str(claims.get("email") or "").strip().lower()
+    if not email:
+        raise HTTPException(
+            status_code=400,
+            detail="Verified Google token does not contain an email address.",
+        )
+    if not firebase_uid:
+        firebase_uid = f"google-rep-{uuid.uuid4().hex[:10]}"
+
+    existing_uid = store._select_rows("sales_reps", {"firebase_uid": firebase_uid})
+    if existing_uid:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Sales Rep account for '{email}' is already registered.",
+        )
+
+    existing_by_email = store._select_rows("sales_reps", {"email": email})
+    if existing_by_email and existing_by_email[0].get("firebase_uid"):
+        raise HTTPException(
+            status_code=409,
+            detail=f"Sales Rep account for '{email}' is already registered.",
+        )
+
+    if existing_by_email and not (req.org_id and req.org_id.strip()):
+        existing_rep = existing_by_email[0]
+        org_id = existing_rep["org_id"]
+        tenant_id = existing_rep["tenant_id"]
+        org_row = store.get_organization(org_id)
+        org_name = org_row["name"] if org_row else org_id
+        payload = {
+            **existing_rep,
+            "firebase_uid": firebase_uid,
+            "name": req.name.strip(),
+            "phone": req.phone.strip() if req.phone else existing_rep.get("phone"),
+            "role_type": req.track,
+            "territory_zone": req.territory.strip(),
+        }
+        saved = store.upsert_sales_rep(payload)
+    else:
+        org_id, tenant_id, org_name = _resolve_persona_workspace(
+            store, req.org_id, "org_rep", "Field Rep Workspace", firebase_uid
+        )
+        rep_id = (
+            existing_by_email[0]["id"]
+            if existing_by_email and existing_by_email[0]["org_id"] == org_id
+            else str(uuid.uuid4())
+        )
+        rep_payload = _build_rep_payload(
+            rep_id=rep_id,
+            tenant_id=tenant_id,
+            org_id=org_id,
+            name=req.name,
+            email=email,
+            phone=req.phone,
+            track=req.track,
+            specialty=req.specialty,
+            territory=req.territory,
+            max_capacity=req.max_capacity,
+            firebase_uid=firebase_uid,
+        )
+        saved = store.upsert_sales_rep(rep_payload)
+        org_row = store.get_organization(org_id)
+
+    return {
+        "authenticated": True,
+        "auth_mode": auth_mode,
+        "rep": saved,
+        "rep_id": saved["id"],
+        "org_id": saved["org_id"],
+        "tenant_id": saved["tenant_id"],
+        "org_name": org_name,
+        "org_code": org_row.get("org_code") if org_row else None,
+        "email": saved["email"],
+        "firebase_uid": saved.get("firebase_uid") or firebase_uid,
     }
 
 
@@ -1247,31 +1466,20 @@ def create_sales_rep(
             detail=f"Sales rep with email '{email}' is already registered in this workspace.",
         )
 
-    if isinstance(req.specialty, list):
-        specialty_tags = [str(s).strip() for s in req.specialty if str(s).strip()]
-    else:
-        specialty_tags = [s.strip() for s in str(req.specialty).split(",") if s.strip()]
-    if not specialty_tags:
-        specialty_tags = ["OTC_Retail"] if req.track == "Trade_OTC" else ["General_Medicine"]
-
-    rep_payload = {
-        "id": str(uuid.uuid4()),
-        "tenant_id": tenant_id,
-        "org_id": org_id,
-        "name": req.name.strip(),
-        "email": email,
-        "phone": req.phone.strip() if req.phone else None,
-        "role_type": req.track,
-        "specialty_tags": specialty_tags,
-        "territory_zone": req.territory.strip(),
-        "lat": req.latitude,
-        "lng": req.longitude,
-        "active_lead_count": 0,
-        "max_capacity": req.max_capacity,
-        "is_available": True,
-        "historical_win_rate": 0.0,
-        "sla_compliance_rate": 1.0,
-    }
+    rep_payload = _build_rep_payload(
+        rep_id=str(uuid.uuid4()),
+        tenant_id=tenant_id,
+        org_id=org_id,
+        name=req.name,
+        email=email,
+        phone=req.phone,
+        track=req.track,
+        specialty=req.specialty,
+        territory=req.territory,
+        latitude=req.latitude,
+        longitude=req.longitude,
+        max_capacity=req.max_capacity,
+    )
     saved = store.upsert_sales_rep(rep_payload)
     return {"created": True, "org_id": org_id, "rep": saved}
 
@@ -1400,6 +1608,7 @@ def clinical_recommend_for_junior(
     )
 
 
+@app.get("/api/doctor/sample-quota")
 @app.get("/api/doctor/sample-quotas")
 def doctor_sample_quotas(
     doctor_id: str | None = Query(None),
@@ -1556,7 +1765,25 @@ def submit_doctor_msl_inquiry(
     if req.anonymized_case_notes:
         parts.append(f"Case Summary: {req.anonymized_case_notes.strip()[:1200]}")
 
-    saved = store.log_medical_inquiry(
+    saved = store.record_msl_inquiry(
+        {
+            "tenant_id": resolved_tenant,
+            "org_id": resolved_org,
+            "doctor_id": req.doctor_id,
+            "doctor_name": doc_label,
+            "product_code": req.product_code.strip() if req.product_code else None,
+            "doctor_question": req.doctor_question.strip(),
+            "anonymized_case_notes": (
+                req.anonymized_case_notes.strip()[:1200] if req.anonymized_case_notes else None
+            ),
+            "attachment_filename": (
+                req.attachment_filename.strip() if req.attachment_filename else None
+            ),
+            "status": "Routed_To_MSL",
+            "msl_sla_hours": 4,
+        }
+    )
+    store.log_medical_inquiry(
         {
             "tenant_id": resolved_tenant,
             "doctor_question": " | ".join(parts),
@@ -1567,9 +1794,25 @@ def submit_doctor_msl_inquiry(
     return {
         "submitted": True,
         "org_id": resolved_org,
+        "inquiry": saved,
         "medical_inquiry": saved,
         "msl_sla_hours": 4,
     }
+
+
+@app.get("/api/doctor/msl-inquiries")
+def list_doctor_msl_inquiries(
+    doctor_id: str | None = Query(None),
+    org_id: str | None = Query(None),
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    store = get_store()
+    resolved_org, _, _ = _resolve_scope(store, x_org_id, None, org_id)
+    filters: dict[str, Any] = {"org_id": resolved_org}
+    if doctor_id:
+        filters["doctor_id"] = doctor_id
+    inquiries = store._select_rows("msl_inquiries", filters)
+    return {"org_id": resolved_org, "count": len(inquiries), "inquiries": list(reversed(inquiries))}
 
 
 @app.get("/api/compliance/logs")

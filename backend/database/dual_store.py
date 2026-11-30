@@ -85,6 +85,7 @@ CREATE TABLE IF NOT EXISTS sales_reps (
     id TEXT PRIMARY KEY,
     tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
     org_id TEXT NOT NULL DEFAULT 'org_default_pharma',
+    firebase_uid TEXT,
     name TEXT NOT NULL,
     email TEXT NOT NULL,
     phone TEXT,
@@ -361,6 +362,21 @@ CREATE TABLE IF NOT EXISTS doctor_sample_requests (
     status TEXT NOT NULL DEFAULT 'Approved_Quota',
     created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS msl_inquiries (
+    inquiry_id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    org_id TEXT NOT NULL DEFAULT 'org_default_pharma',
+    doctor_id TEXT REFERENCES doctors(doctor_id) ON DELETE SET NULL,
+    doctor_name TEXT,
+    product_code TEXT,
+    doctor_question TEXT NOT NULL,
+    anonymized_case_notes TEXT,
+    attachment_filename TEXT,
+    status TEXT NOT NULL DEFAULT 'Routed_To_MSL',
+    msl_sla_hours INTEGER NOT NULL DEFAULT 4,
+    created_at TEXT NOT NULL
+);
 """
 
 _TABLE_PK: dict[str, str] = {
@@ -369,6 +385,7 @@ _TABLE_PK: dict[str, str] = {
     "clinical_case_prescriptions": "case_id",
     "doctors": "doctor_id",
     "doctor_sample_requests": "request_id",
+    "msl_inquiries": "inquiry_id",
 }
 
 _JSON_ARRAY_FIELDS = {"specialty_tags", "violated_rules", "peculiar_flags"}
@@ -410,6 +427,7 @@ class DualStore:
     FIRESTORE_ORGANIZATIONS = "organizations"
     FIRESTORE_SALES_REPS = "sales_reps"
     FIRESTORE_DOCTORS = "doctors"
+    FIRESTORE_MSL_INQUIRIES = "msl_inquiries"
 
     def __init__(
         self,
@@ -459,6 +477,7 @@ class DualStore:
             self.FIRESTORE_ORGANIZATIONS: {},
             self.FIRESTORE_SALES_REPS: {},
             self.FIRESTORE_DOCTORS: {},
+            self.FIRESTORE_MSL_INQUIRIES: {},
         }
         self._local_fcm_outbox: list[dict[str, Any]] = []
 
@@ -496,6 +515,7 @@ class DualStore:
         alter_columns: dict[str, list[tuple[str, str]]] = {
             "sales_reps": [
                 ("org_id", "TEXT NOT NULL DEFAULT 'org_default_pharma'"),
+                ("firebase_uid", "TEXT"),
                 ("phone", "TEXT"),
             ],
             "leads": [("org_id", "TEXT NOT NULL DEFAULT 'org_default_pharma'")],
@@ -861,6 +881,7 @@ class DualStore:
                 "rep_id": saved["id"],
                 "tenant_id": saved["tenant_id"],
                 "org_id": saved.get("org_id", "org_default_pharma"),
+                "firebase_uid": saved.get("firebase_uid"),
                 "name": saved["name"],
                 "email": saved["email"],
                 "phone": saved.get("phone"),
@@ -1264,3 +1285,30 @@ class DualStore:
         payload.setdefault("request_id", _new_uuid())
         payload.setdefault("created_at", now)
         return self._insert_row("doctor_sample_requests", payload)
+
+    def record_msl_inquiry(self, inquiry_data: dict[str, Any]) -> dict[str, Any]:
+        """Persist a Doctor -> MSL inquiry in `msl_inquiries` and mirror to Firestore."""
+        now = _utc_now_iso()
+        payload = {**inquiry_data}
+        payload.setdefault("inquiry_id", _new_uuid())
+        payload.setdefault("org_id", "org_default_pharma")
+        payload.setdefault("status", "Routed_To_MSL")
+        payload.setdefault("msl_sla_hours", 4)
+        payload.setdefault("created_at", now)
+        saved = self._insert_row("msl_inquiries", payload)
+        self._mirror_to_firestore(
+            self.FIRESTORE_MSL_INQUIRIES,
+            saved["inquiry_id"],
+            {
+                "inquiry_id": saved["inquiry_id"],
+                "tenant_id": saved["tenant_id"],
+                "org_id": saved["org_id"],
+                "doctor_id": saved.get("doctor_id"),
+                "doctor_name": saved.get("doctor_name"),
+                "product_code": saved.get("product_code"),
+                "doctor_question": saved["doctor_question"],
+                "status": saved.get("status", "Routed_To_MSL"),
+                "created_at": saved.get("created_at", now),
+            },
+        )
+        return saved

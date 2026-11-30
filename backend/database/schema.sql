@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS sales_reps (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
     org_id TEXT NOT NULL DEFAULT 'org_default_pharma',
+    firebase_uid TEXT,
     name TEXT NOT NULL,
     email TEXT NOT NULL,
     phone TEXT,
@@ -451,3 +452,23 @@ CREATE TABLE IF NOT EXISTS doctor_sample_requests (
 );
 
 CREATE INDEX IF NOT EXISTS idx_doctor_sample_requests_quota ON doctor_sample_requests (org_id, doctor_id, product_id, created_at DESC);
+
+-- ----------------------------------------------------------------------------
+-- 18. msl_inquiries (Doctor -> Medical Science Liaison scientific requests)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS msl_inquiries (
+    inquiry_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    org_id TEXT NOT NULL DEFAULT 'org_default_pharma',
+    doctor_id UUID REFERENCES doctors(doctor_id) ON DELETE SET NULL,
+    doctor_name TEXT,
+    product_code TEXT,
+    doctor_question TEXT NOT NULL,
+    anonymized_case_notes TEXT,
+    attachment_filename TEXT,
+    status TEXT NOT NULL DEFAULT 'Routed_To_MSL',
+    msl_sla_hours INTEGER NOT NULL DEFAULT 4,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_msl_inquiries_org ON msl_inquiries (org_id, doctor_id, created_at DESC);
