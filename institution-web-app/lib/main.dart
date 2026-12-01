@@ -294,20 +294,6 @@ class _InstitutionWebShellState extends ConsumerState<InstitutionWebShell> {
               ],
             ),
             actions: [
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-                child: FilledButton.tonalIcon(
-                  onPressed: _populatingSampleData ? null : _populateSampleWorkspace,
-                  icon: Icon(
-                    _populatingSampleData ? Icons.sync : Icons.dataset_outlined,
-                    size: 16,
-                  ),
-                  label: Text(
-                    _populatingSampleData ? 'Populating...' : 'Populate Sample Data',
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                ),
-              ),
               IconButton(
                 tooltip: 'Refresh Telemetry',
                 onPressed: () => ref.read(institutionAppProvider.notifier).refreshData(),

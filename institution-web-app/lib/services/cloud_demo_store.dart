@@ -301,6 +301,16 @@ class CloudDemoStore {
             'Executive Territory Brief (Cloud Sync): Prioritize Manipal Hospital Old Airport (92% FT-Transformer score, 2.3x GAT KOL lift) and dispatch FEFO batch DIA-2026-FE1 (28d remaining).',
       };
     }
+    if (path.contains('/api/workspace/populate')) {
+      return {
+        'org_id': orgId,
+        'reps_ready': _reps.length,
+        'products_ready': _products.length,
+        'leads_total': _leads.length,
+        'encounters_added': 8,
+        'cloud_sync_fallback': true,
+      };
+    }
     if (path.contains('/health')) {
       return {'status': 'cloud_sync', 'database_mode': 'firestore', 'realtime_bus': 'firebase_firestore'};
     }
