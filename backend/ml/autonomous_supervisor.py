@@ -100,7 +100,7 @@ def run_autonomous_mission(
         human_approval_required = True
         summary = f"Sudden Leave Continuity prepared {rerouted} Hot lead handoff(s) across {len(avail_reps)} available reps."
 
-    else:  # stockout_to_pitch_rescue
+    else:
         mission_type = "stockout_to_pitch_rescue"
         target_batch = batches[0] if batches else {"product_name": "OncoMab 50mg", "stock_quantity": 85}
         gru = forecast_conformal_stockout(

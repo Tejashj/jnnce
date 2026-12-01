@@ -23,7 +23,7 @@ from backend.ml.nlp_safety_classifier import classify_clinical_and_safety_intent
 
 NON_PRESCRIBER_ORG_TYPES = {"Pharmacy", "Distributor", "General_Store"}
 
-# Deterministic policy rules: (rule_id, regulation, pattern, description)
+
 POLICY_RULES: list[tuple[str, str, re.Pattern[str], str]] = [
     (
         "ucpmp_travel_hospitality",

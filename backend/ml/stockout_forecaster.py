@@ -24,10 +24,10 @@ class TemporalAttentionGRU(nn.Module):
         self.out_head = nn.Linear(hidden_size, 1)
 
     def forward(self, seq: torch.Tensor) -> tuple[float, list[float]]:
-        out, _ = self.gru(seq)  # [1, T, H]
-        attn_logits = self.attn_proj(out).squeeze(-1)  # [1, T]
-        attn_weights = F.softmax(attn_logits, dim=-1)  # [1, T]
-        context = torch.bmm(attn_weights.unsqueeze(1), out).squeeze(1)  # [1, H]
+        out, _ = self.gru(seq)
+        attn_logits = self.attn_proj(out).squeeze(-1)
+        attn_weights = F.softmax(attn_logits, dim=-1)
+        context = torch.bmm(attn_weights.unsqueeze(1), out).squeeze(1)
         mult = float(torch.sigmoid(self.out_head(context)).item()) * 0.6 + 0.7
         weights = [round(float(w), 3) for w in attn_weights.squeeze(0).tolist()]
         return mult, weights
@@ -55,7 +55,7 @@ def forecast_conformal_stockout(
         vel_mult, attn_weights = _TA_GRU(seq)
 
     p50 = round(min(float(days_until_expiry), qty / (burn * vel_mult)), 1)
-    # Split-conformal residual band (±18% of P50, min ±2 days)
+
     band = max(2.0, round(p50 * 0.18, 1))
     p10 = round(max(0.0, p50 - band), 1)
     p90 = round(min(float(days_until_expiry), p50 + band), 1)

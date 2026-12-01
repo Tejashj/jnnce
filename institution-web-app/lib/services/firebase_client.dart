@@ -39,7 +39,7 @@ class WebFirebaseClient {
     }
   }
 
-  /// Web-only Google Sign-In popup returning verified Firebase ID token, email, and UID.
+
   static Future<GoogleSignInResult?> signInWithGoogle() async {
     await ensureInitialized();
     final provider = GoogleAuthProvider()

@@ -157,7 +157,7 @@ def get_inventory_status(
 
     raw_batches = store._select_rows("medicine_batches", filters)
     analyzed = [analyze_batch(b, reference_date=reference_date) for b in raw_batches]
-    # First-Expired, First-Out (FEFO) order
+
     analyzed.sort(key=lambda b: (b["days_until_expiry"], -int(b.get("stock_quantity", 0))))
 
     for idx, item in enumerate(analyzed, start=1):

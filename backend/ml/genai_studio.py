@@ -115,7 +115,7 @@ def generate_guardrailed_content(
             "Please let us know a convenient time for a 10-minute clinical briefing.\n\n"
             "Warm regards,\nPharmaLead Medical & Field Operations"
         )
-    else:  # executive_territory_brief
+    else:
         draft = (
             f"Executive Territory Brief ({city} · {specialty}):\n"
             f"• FT-Transformer + XGBoost Top Driver: High-converting {specialty} accounts with KOL network lift.\n"

@@ -301,7 +301,7 @@ class InstitutionAppNotifier extends StateNotifier<InstitutionAppState> {
         return null;
       }
       if (detail != null) return detail;
-      // Network/cold-start fallback: read/upsert directly in Cloud Firestore (jnnce-785af)
+
       if (e.response == null && _lastGoogleResult != null) {
         return await _firestoreOrgLoginFallback(_lastGoogleResult!);
       }
@@ -351,7 +351,7 @@ class InstitutionAppNotifier extends StateNotifier<InstitutionAppState> {
       );
       return null;
     } catch (_) {
-      // Guaranteed fallback: never block Google Sign-In on Firestore permission/offline errors
+
       state = state.copyWith(
         isAuthenticated: false,
         pendingGoogleIdToken: googleUser.idToken,
@@ -462,7 +462,7 @@ class InstitutionAppNotifier extends StateNotifier<InstitutionAppState> {
         }, SetOptions(merge: true));
       }
     } catch (_) {
-      // Proceed with local workspace state if Firestore is offline
+
     }
 
     _api.setOrgId(orgId);

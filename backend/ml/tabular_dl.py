@@ -85,7 +85,7 @@ def predict_lead_with_mc_dropout(
 ) -> dict[str, Any]:
     """Run 20-pass Monte Carlo Dropout on FT-Transformer + XGBoost meta-stacker."""
     x_num, x_cat = _encode_lead(lead)
-    _MODEL.train()  # Keep dropout active for MC uncertainty estimation
+    _MODEL.train()
     preds: list[float] = []
     with torch.no_grad():
         for _ in range(max(5, mc_passes)):
@@ -95,7 +95,7 @@ def predict_lead_with_mc_dropout(
     ft_mean = float(np.mean(preds))
     epistemic_std = float(np.std(preds))
 
-    # Calibrated XGBoost proxy score from lead features
+
     xgb_score = min(
         0.98,
         max(

@@ -69,7 +69,7 @@ class _ModelGovernanceViewState extends ConsumerState<ModelGovernanceView> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        // ML Validation Metrics
+
         Wrap(
           spacing: 12,
           runSpacing: 12,
@@ -84,7 +84,7 @@ class _ModelGovernanceViewState extends ConsumerState<ModelGovernanceView> {
 
         const SizedBox(height: 16),
 
-        // Deep Learning Ensemble, Hybrid RAG & Kubernetes Governance
+
         GlassCard(
           borderColor: PharmaLeadColors.infoSky.withValues(alpha: 0.55),
           child: Column(
@@ -143,7 +143,7 @@ class _ModelGovernanceViewState extends ConsumerState<ModelGovernanceView> {
 
         const SizedBox(height: 16),
 
-        // PSI Drift Gauge & RLHF Feedback Counters
+
         GlassCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -186,7 +186,7 @@ class _ModelGovernanceViewState extends ConsumerState<ModelGovernanceView> {
 
         const SizedBox(height: 16),
 
-        // Cross-Platform Dropzone CSV Importer + Reconciliation Drawer
+
         GlassCard(
           borderColor: PharmaLeadColors.clinicalTeal.withValues(alpha: 0.6),
           child: Column(

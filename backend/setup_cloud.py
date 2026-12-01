@@ -16,14 +16,14 @@ import httpx
 
 try:
     from supabase import create_client as create_supabase_client
-except ImportError:  # pragma: no cover - optional in minimal local env
+except ImportError:
     create_supabase_client = None
 
 try:
     import firebase_admin
     from firebase_admin import credentials as firebase_credentials
     from firebase_admin import firestore as firebase_firestore
-except ImportError:  # pragma: no cover - optional in minimal local env
+except ImportError:
     firebase_admin = None
     firebase_credentials = None
     firebase_firestore = None
@@ -36,7 +36,7 @@ if str(REPO_ROOT) not in sys.path:
 @dataclass
 class CheckResult:
     component: str
-    status: str  # PASS | WARN | FAIL
+    status: str
     detail: str
 
 
@@ -95,7 +95,7 @@ def ensure_env_files(repo_root: Path = REPO_ROOT) -> list[Path]:
                 dst.write_text("", encoding="utf-8")
             created.append(dst)
 
-    # Ensure required web-app defaults exist
+
     web_env_path = repo_root / "web-app" / ".env.local"
     web_vals = parse_env_file(web_env_path)
     if not web_vals.get("NEXT_PUBLIC_API_URL"):
@@ -220,7 +220,7 @@ def verify_environment(repo_root: Path = REPO_ROOT) -> list[CheckResult]:
     def _val(key: str) -> str:
         return env_vals[key] if key in env_vals else os.getenv(key, "")
 
-    # 1. Supabase PostgreSQL Check
+
     supa_url = _val("SUPABASE_URL")
     supa_key = _val("SUPABASE_SERVICE_ROLE_KEY")
     if not supa_url or not supa_key:
@@ -263,7 +263,7 @@ def verify_environment(repo_root: Path = REPO_ROOT) -> list[CheckResult]:
         except Exception as exc:
             results.append(CheckResult("Supabase PostgreSQL", "FAIL", f"Connection error: {exc}"))
 
-    # 2. Firebase Admin & Firestore Check
+
     raw_fb_path = _val("FIREBASE_CREDENTIALS_PATH")
     fb_candidates = [
         Path(raw_fb_path) if raw_fb_path else None,
@@ -330,7 +330,7 @@ def verify_environment(repo_root: Path = REPO_ROOT) -> list[CheckResult]:
         except Exception as exc:
             results.append(CheckResult("Firebase Admin & Firestore", "FAIL", f"Firestore check failed: {exc}"))
 
-    # 3. Groq & Gemini API Checks
+
     groq_key = _val("GROQ_API_KEY")
     if not groq_key:
         results.append(CheckResult("Groq API", "WARN", "GROQ_API_KEY empty — using grounded monograph template fallback."))
@@ -370,7 +370,7 @@ def verify_environment(repo_root: Path = REPO_ROOT) -> list[CheckResult]:
         except Exception as exc:
             results.append(CheckResult("Gemini API", "FAIL", f"Ping error: {exc}"))
 
-    # 4. Web App Config Consistency Check
+
     web_api_key = web_vals.get("NEXT_PUBLIC_FIREBASE_API_KEY", "")
     web_proj_id = web_vals.get("NEXT_PUBLIC_FIREBASE_PROJECT_ID", "")
     if not web_api_key or not web_proj_id:

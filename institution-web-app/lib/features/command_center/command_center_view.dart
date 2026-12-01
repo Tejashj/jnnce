@@ -57,7 +57,7 @@ class _CommandCenterViewState extends ConsumerState<CommandCenterView> {
               style: TextStyle(fontSize: 12, color: PharmaLeadColors.textSecondary),
             ),
           ),
-          // Top Controls: Track Toggle + BI Query
+
           Wrap(
             spacing: 12,
             runSpacing: 12,
@@ -126,7 +126,7 @@ class _CommandCenterViewState extends ConsumerState<CommandCenterView> {
 
           const SizedBox(height: 16),
 
-          // 5 Executive KPI Cards
+
           Wrap(
             spacing: 12,
             runSpacing: 12,
@@ -171,7 +171,7 @@ class _CommandCenterViewState extends ConsumerState<CommandCenterView> {
 
           const SizedBox(height: 20),
 
-          // Charts Row using fl_chart
+
           LayoutBuilder(
             builder: (context, constraints) {
               final twoCol = constraints.maxWidth >= 780;
@@ -216,7 +216,7 @@ class _CommandCenterViewState extends ConsumerState<CommandCenterView> {
 
           const SizedBox(height: 16),
 
-          // Territory Breakdown
+
           GlassCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

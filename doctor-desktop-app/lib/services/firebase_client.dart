@@ -42,7 +42,7 @@ class DesktopFirebaseClient {
     }
   }
 
-  /// Windows Desktop Google Sign-In via localhost loopback OAuth browser flow.
+
   static Future<GoogleSignInResult?> signInWithGoogle() async {
     final opts = DefaultFirebaseOptions.windows;
     final desktopRes = await signInWithGoogleDesktopLoopback(

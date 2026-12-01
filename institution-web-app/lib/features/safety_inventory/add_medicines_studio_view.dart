@@ -75,7 +75,7 @@ class AddMedicinesStudioView extends ConsumerStatefulWidget {
 
 class _AddMedicinesStudioViewState
     extends ConsumerState<AddMedicinesStudioView> {
-  int _mode = 0; // 0 = Interactive Builder, 1 = Bulk CSV/JSON
+  int _mode = 0;
   final List<_MedicineDraft> _drafts = [_MedicineDraft()];
   final TextEditingController _bulkCtrl = TextEditingController();
 
@@ -154,7 +154,7 @@ class _AddMedicinesStudioViewState
         return [Map<String, dynamic>.from(decoded)];
       }
     }
-    // Parse CSV lines: sku, name, composition, track, schedule, indication, units, expiry_date, storage
+
     final lines = raw.split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
     final items = <Map<String, dynamic>>[];
     for (final line in lines) {

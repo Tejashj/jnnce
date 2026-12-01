@@ -103,7 +103,7 @@ class AgentIntelligenceSections extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Agent 1 & 2: Profile & Classification
+
         GlassCard(
           padding: const EdgeInsets.all(12),
           borderColor: PharmaLeadColors.clinicalTeal.withValues(alpha: 0.4),
@@ -179,7 +179,7 @@ class AgentIntelligenceSections extends StatelessWidget {
         ),
         const SizedBox(height: 10),
 
-        // Agent 3: Potential & Network Intelligence
+
         GlassCard(
           padding: const EdgeInsets.all(12),
           child: Column(
@@ -259,7 +259,7 @@ class AgentIntelligenceSections extends StatelessWidget {
         ),
         const SizedBox(height: 10),
 
-        // Agent 4: Sales Rep Assignment
+
         GlassCard(
           padding: const EdgeInsets.all(12),
           child: Column(
@@ -301,7 +301,7 @@ class AgentIntelligenceSections extends StatelessWidget {
         ),
         const SizedBox(height: 10),
 
-        // Agent 5: Next Best Action
+
         GlassCard(
           padding: const EdgeInsets.all(12),
           borderColor: PharmaLeadColors.signalOrange.withValues(alpha: 0.45),
@@ -346,7 +346,7 @@ class AgentIntelligenceSections extends StatelessWidget {
         ),
         const SizedBox(height: 10),
 
-        // Agent 6: Opportunity Prediction
+
         GlassCard(
           padding: const EdgeInsets.all(12),
           borderColor: _lossRiskColor(lossRisk).withValues(alpha: 0.45),

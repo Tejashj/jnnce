@@ -223,11 +223,11 @@ async def check_agent_status() -> dict[str, Any]:
     }
 
 
-# ---------------------------------------------------------------------------
-# DuckDuckGo URL-discovery fallback helpers
-# ---------------------------------------------------------------------------
 
-#: Domains excluded from fallback URL candidates (social, directories, non-clinical)
+
+
+
+
 _DDG_EXCLUDE_DOMAINS: frozenset[str] = frozenset(
     {
         "facebook", "linkedin", "justdial", "practo", "twitter", "instagram",
@@ -260,9 +260,9 @@ async def _ddg_search_candidate_urls(query: str, limit: int) -> list[str]:
     """
     candidates: list[str] = []
 
-    # --- Attempt 1: duckduckgo_search package (sync) -------------------------
+
     try:
-        from duckduckgo_search import DDGS  # type: ignore[import-not-found]
+        from duckduckgo_search import DDGS
 
         def _sync_search() -> list[str]:
             results: list[str] = []
@@ -284,7 +284,7 @@ async def _ddg_search_candidate_urls(query: str, limit: int) -> list[str]:
     except Exception as exc:
         logger.warning("DDG package search failed (%s); falling back to HTML scrape.", type(exc).__name__)
 
-    # --- Attempt 2: httpx HTML scrape of DuckDuckGo --------------------------
+
     try:
         encoded_q = quote_plus(query)
         ddg_url = f"https://html.duckduckgo.com/html/?q={encoded_q}"
@@ -294,7 +294,7 @@ async def _ddg_search_candidate_urls(query: str, limit: int) -> list[str]:
             headers={"User-Agent": "Mozilla/5.0 (compatible; PharmaLeadBot/1.0)"},
         ) as client:
             resp = await client.get(ddg_url)
-        # Extract result__a href attributes which carry the real target URLs
+
         raw_hrefs = re.findall(r'href="(https://[^"]+)"', resp.text)
         seen: set[str] = set()
         for href in raw_hrefs:
@@ -310,9 +310,9 @@ async def _ddg_search_candidate_urls(query: str, limit: int) -> list[str]:
     return candidates[:limit]
 
 
-# ---------------------------------------------------------------------------
-# Core discovery / scrape functions
-# ---------------------------------------------------------------------------
+
+
+
 
 
 async def discover_leads(payload: dict[str, Any]) -> dict[str, Any]:
@@ -352,9 +352,9 @@ async def discover_leads(payload: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(data, dict):
         raise HTTPException(status_code=502, detail="Unexpected response shape from AI discovery service.")
 
-    # ------------------------------------------------------------------
-    # 429 / rate-limit fallback: DuckDuckGo URL collection + scrape loop
-    # ------------------------------------------------------------------
+
+
+
     raw_records = data.get("leads") or []
     upstream_errors: list[str] = [str(e) for e in (data.get("errors") or [])]
     upstream_status = str(data.get("status") or "completed")
@@ -564,7 +564,7 @@ def _reconcile_rep_assignment(
     if not eligible:
         return lead, None
 
-    # Keep valid existing assignment when updating an already-assigned duplicate lead
+
     existing_rep_id = lead.get("assigned_rep_id")
     if preserve_existing_rep_if_valid and existing_rep_id:
         for rep in org_reps:
@@ -875,7 +875,7 @@ def ingest_external_lead_records(
                 {**reconciled_lead, "enrichment_json": enrichment_payload}
             )
 
-        # Persist Agent 5 / Agent 6 summary into opportunities
+
         nba_type = next_action.get("action_type") or "Follow Up"
         nba_goal = next_action.get("action_goal") or next_action.get("talking_point") or ""
         opp_payload: dict[str, Any] = {

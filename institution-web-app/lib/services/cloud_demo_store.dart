@@ -1,6 +1,6 @@
-/// Synchronized rich clinical & commercial dataset for Cloud Sync / Offline mode
-/// so every screen on `https://jnnce-785af.web.app` is populated and interactive
-/// even when no local FastAPI backend is reachable.
+
+
+
 class CloudDemoStore {
   static final List<Map<String, dynamic>> _reps = [
     {

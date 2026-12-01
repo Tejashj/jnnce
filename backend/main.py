@@ -125,7 +125,7 @@ async def _global_exception_handler(request: Request, exc: Exception) -> JSONRes
         headers={"Access-Control-Allow-Origin": "*"},
     )
 
-# Lazily initialized DualStore instance (tests override app.state.store before calling endpoints)
+
 app.state.store = None
 
 
@@ -318,9 +318,9 @@ class JuniorRecommendationRequest(BaseModel):
     top_k: int = Field(5, ge=1, le=20)
 
 
-# ----------------------------------------------------------------------------
-# Pydantic Schemas
-# ----------------------------------------------------------------------------
+
+
+
 class LeadIngestRequest(BaseModel):
     tenant_id: str = DEFAULT_TENANT_ID
     full_name: str
@@ -466,9 +466,9 @@ class CopilotBriefingRequest(BaseModel):
     language: str = "en"
 
 
-# ----------------------------------------------------------------------------
-# Internal Ingestion Pipeline Helper
-# ----------------------------------------------------------------------------
+
+
+
 def _ingest_single_lead(
     store: DualStore,
     req: LeadIngestRequest,
@@ -615,9 +615,9 @@ def _extract_ocr_fields(filename: str, content_bytes: bytes, text_hint: str | No
     }
 
 
-# ----------------------------------------------------------------------------
-# API Endpoints
-# ----------------------------------------------------------------------------
+
+
+
 def _verify_firebase_token_via_identity_toolkit(id_token: str, web_api_key: str) -> dict[str, Any]:
     """Verify a Firebase ID token via Google Identity Toolkit REST without a service account key."""
     resp = httpx.post(
@@ -1762,7 +1762,7 @@ def batch_register_products(
         saved_prod = prod_res.get("product") or prod_res
         sku_code = saved_prod.get("sku_code") or report["sku"]
 
-        # Optional initial stock batch
+
         if item.get("batch_number") and item.get("units") is not None:
             create_medicine_batch(
                 store=store,

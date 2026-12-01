@@ -20,7 +20,7 @@ from backend.database.dual_store import DualStore
 from backend.ml.temporal_inventory import forecast_batch_depletion
 from backend.services.clinical_peer_engine import check_drug_interactions
 
-# CDSCO banned / irrational FDC patterns (lowercase molecule pairs)
+
 _BANNED_FDC_PAIRS: list[tuple[set[str], str]] = [
     ({"nimesulide", "paracetamol"}, "CDSCO banned FDC: Nimesulide + Paracetamol carries hepatotoxicity risk."),
     ({"aceclofenac", "paracetamol", "rabeprazole"}, "Restricted irrational FDC: triple NSAID-PPI combo."),
@@ -75,10 +75,10 @@ def _parse_molecules(composition: str) -> list[str]:
     parts = re.split(r"[+,/&;]+", composition)
     molecules: list[str] = []
     for part in parts:
-        # Strip dosage strengths like 500mg, 10 mg, 0.5%, 200IU
+
         cleaned = re.sub(r"\b\d+(?:\.\d+)?\s*(?:mg|mcg|ug|g|ml|iu|%|w/v|w/w)\b", "", part, flags=re.IGNORECASE)
         cleaned = re.sub(r"[^a-zA-Z\s-]", " ", cleaned).strip().lower()
-        # Take meaningful words
+
         tokens = [t for t in cleaned.split() if len(t) >= 3]
         if tokens:
             molecules.append(" ".join(tokens))
@@ -120,9 +120,9 @@ def _scrutinize_single_medicine(
     warnings: list[str] = []
     blocks: list[str] = []
 
-    # ------------------------------------------------------------------
-    # Layer 1: Composition & FDC Scrutiny
-    # ------------------------------------------------------------------
+
+
+
     molecules = _parse_molecules(composition)
     mol_tokens = {tok for m in molecules for tok in m.split()}
     is_fdc = len(molecules) > 1
@@ -153,9 +153,9 @@ def _scrutinize_single_medicine(
         "nti_flags": nti_flags,
     }
 
-    # ------------------------------------------------------------------
-    # Layer 2: Regulatory Schedule, UCPMP 2024 & DMRA Scrutiny
-    # ------------------------------------------------------------------
+
+
+
     reg_blocks: list[str] = []
     reg_warnings: list[str] = []
 
@@ -193,9 +193,9 @@ def _scrutinize_single_medicine(
         "messages": reg_blocks + reg_warnings,
     }
 
-    # ------------------------------------------------------------------
-    # Layer 3: Demographic & Organ-System Safety Matrix
-    # ------------------------------------------------------------------
+
+
+
     pediatric = "Safe"
     adolescent = "Safe"
     adult = "Safe"
@@ -241,9 +241,9 @@ def _scrutinize_single_medicine(
         "target_age_groups": target_ages,
     }
 
-    # ------------------------------------------------------------------
-    # Layer 4: Portfolio DDI Cross-Scrutiny
-    # ------------------------------------------------------------------
+
+
+
     peer_names: list[str] = []
     peer_map: dict[str, str] = {}
     for p in existing_products:
@@ -284,9 +284,9 @@ def _scrutinize_single_medicine(
         "alerts": ddi_alerts,
     }
 
-    # ------------------------------------------------------------------
-    # Layer 5: Stock, Cold-Chain & FEFO Expiry Scrutiny
-    # ------------------------------------------------------------------
+
+
+
     batch_num = str(item.get("batch_number") or "").strip()
     units = item.get("units")
     expiry_str = str(item.get("expiry_date") or "").strip()

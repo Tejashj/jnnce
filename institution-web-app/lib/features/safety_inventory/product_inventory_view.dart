@@ -13,7 +13,7 @@ class ProductInventoryView extends ConsumerStatefulWidget {
 }
 
 class _ProductInventoryViewState extends ConsumerState<ProductInventoryView> {
-  // Product Safety Evaluator state
+
   final TextEditingController _prodNameCtrl = TextEditingController();
   final TextEditingController _skuCtrl = TextEditingController();
   final TextEditingController _compCtrl = TextEditingController();
@@ -23,7 +23,7 @@ class _ProductInventoryViewState extends ConsumerState<ProductInventoryView> {
   final Set<String> _selectedAgeGroups = {'adult_18_64'};
   bool _evaluatingProduct = false;
 
-  // Batch Stock & Shelf-Life state
+
   String? _selectedBatchSku;
   final TextEditingController _batchSkuCtrl = TextEditingController();
   final TextEditingController _batchNoCtrl = TextEditingController();
@@ -214,7 +214,7 @@ class _ProductInventoryViewState extends ConsumerState<ProductInventoryView> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        // 1. Medicine Composition & Age-Group Safety Evaluator
+
         GlassCard(
           borderColor: PharmaLeadColors.clinicalTeal.withValues(alpha: 0.6),
           child: Column(
@@ -522,7 +522,7 @@ class _ProductInventoryViewState extends ConsumerState<ProductInventoryView> {
 
         const SizedBox(height: 16),
 
-        // 2. Predictive Batch Stock, Cold-Chain Storage & Shelf-Life Ledger
+
         GlassCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

@@ -233,7 +233,7 @@ class StockoutAlert {
 
 class PendingSyncAction {
   final int? localId;
-  final String actionType; // voice_debrief, ocr_scan, sample_dispatch
+  final String actionType;
   final Map<String, dynamic> payload;
   final String createdAt;
 

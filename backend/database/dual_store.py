@@ -35,8 +35,8 @@ except ImportError:
 try:
     from supabase import Client as SupabaseClient
     from supabase import create_client as create_supabase_client
-except ImportError:  # pragma: no cover - optional in minimal local env
-    SupabaseClient = Any  # type: ignore[misc,assignment]
+except ImportError:
+    SupabaseClient = Any
     create_supabase_client = None
 
 try:
@@ -45,7 +45,7 @@ try:
     from firebase_admin import credentials as firebase_credentials
     from firebase_admin import firestore as firebase_firestore
     from firebase_admin import messaging as firebase_messaging
-except ImportError:  # pragma: no cover - optional in minimal local env
+except ImportError:
     firebase_admin = None
     firebase_auth = None
     firebase_credentials = None
@@ -54,7 +54,7 @@ except ImportError:  # pragma: no cover - optional in minimal local env
 
 logger = logging.getLogger(__name__)
 
-# Local SQLite schema mirroring backend/database/schema.sql for offline/test parity
+
 _SQLITE_FALLBACK_DDL = """
 PRAGMA foreign_keys = ON;
 
@@ -523,7 +523,7 @@ class DualStore:
         self.is_firestore_live: bool = False
         self.firebase_auth_mode: str = "local_fallback"
 
-        # In-memory mirrors for local fallback / testing
+
         self._local_firestore: dict[str, dict[str, dict[str, Any]]] = {
             self.FIRESTORE_LIVE_LEADS: {},
             self.FIRESTORE_LIVE_ALERTS: {},
@@ -682,9 +682,9 @@ class DualStore:
             self._sqlite_conn.close()
             self._sqlite_conn = None
 
-    # ------------------------------------------------------------------
-    # Low-level relational helpers (Supabase / SQLite)
-    # ------------------------------------------------------------------
+
+
+
     @staticmethod
     def _pk_col(table: str) -> str:
         return _TABLE_PK.get(table, "id")
@@ -791,9 +791,9 @@ class DualStore:
             cur = self._sqlite_conn.execute(f"SELECT * FROM {table} WHERE {where}", list(filters.values()))
         return [self._deserialize_from_sqlite(r) for r in cur.fetchall()]
 
-    # ------------------------------------------------------------------
-    # Firestore, Firebase Auth, & FCM helpers
-    # ------------------------------------------------------------------
+
+
+
     def _handle_firestore_rpc_error(self, op: str, exc: Exception) -> None:
         err_text = str(exc)
         if any(
@@ -843,7 +843,7 @@ class DualStore:
         if not id_token or not id_token.strip():
             raise ValueError("Firebase ID token must not be empty.")
 
-        # Explicit dev fallback token format: "dev:<uid>:<email>"
+
         parts = id_token.strip().split(":")
         if len(parts) >= 3 and parts[0] == "dev":
             return {"uid": parts[1], "email": parts[2], "mode": "local_fallback"}
@@ -889,9 +889,9 @@ class DualStore:
         )
         return msg_id
 
-    # ------------------------------------------------------------------
-    # Domain Operations (Dual Persistence: Supabase + Firestore)
-    # ------------------------------------------------------------------
+
+
+
     def upsert_tenant(self, tenant_data: dict[str, Any]) -> dict[str, Any]:
         now = _utc_now_iso()
         payload = {**tenant_data}
@@ -1055,7 +1055,7 @@ class DualStore:
             },
         )
 
-        # Update active_lead_count on previous and new rep
+
         if previous_rep_id and previous_rep_id != new_rep_id:
             prev_rep = self._get_by_id("sales_reps", previous_rep_id)
             if prev_rep is not None:
@@ -1067,7 +1067,7 @@ class DualStore:
             inc_count = int(new_rep.get("active_lead_count", 0)) + 1
             self._update_row("sales_reps", new_rep_id, {"active_lead_count": inc_count, "updated_at": now})
 
-        # Mirror to Firestore live_leads & rep_assignments
+
         self._mirror_to_firestore(
             self.FIRESTORE_LIVE_LEADS,
             lead_id,
@@ -1112,7 +1112,7 @@ class DualStore:
         payload["updated_at"] = now
         saved = self._upsert_row("opportunities", payload)
 
-        # Mirror stage/stall update onto live_leads
+
         self._mirror_to_firestore(
             self.FIRESTORE_LIVE_LEADS,
             saved["lead_id"],
@@ -1230,7 +1230,7 @@ class DualStore:
         payload.setdefault("created_at", now)
         saved = self._insert_row("interactions", payload)
 
-        # Touch opportunity last_interaction_at if one exists for this lead
+
         opps = self._select_rows("opportunities", {"lead_id": saved["lead_id"]})
         for opp in opps:
             self._update_row("opportunities", opp["id"], {"last_interaction_at": now, "updated_at": now})
