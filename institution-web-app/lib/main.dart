@@ -12,6 +12,7 @@ import 'features/discovery/ai_discovery_view.dart';
 import 'features/pipeline/pipeline_manager_view.dart';
 import 'features/safety_inventory/product_inventory_view.dart';
 import 'features/safety_inventory/add_medicines_studio_view.dart';
+import 'features/ai_lab/ai_deep_learning_lab_view.dart';
 import 'features/workforce/workforce_failover_view.dart';
 import 'services/firebase_client.dart';
 import 'theme/pharmalead_theme.dart';
@@ -218,6 +219,7 @@ class _InstitutionWebShellState extends ConsumerState<InstitutionWebShell> {
       WorkforceFailoverView(),
       ComplianceRedTeamView(),
       ModelGovernanceView(),
+      AiDeepLearningLabView(),
     ];
 
     return LayoutBuilder(
@@ -375,6 +377,11 @@ class _InstitutionWebShellState extends ConsumerState<InstitutionWebShell> {
                     icon: Icon(Icons.memory_outlined),
                     selectedIcon: Icon(Icons.memory, color: PharmaLeadColors.clinicalTealBright),
                     label: Text('AI & Bulk Import'),
+                  ),
+                  NavigationRailDestination(
+                    icon: Icon(Icons.psychology_outlined),
+                    selectedIcon: Icon(Icons.psychology, color: PharmaLeadColors.clinicalTealBright),
+                    label: Text('AI & DL Lab'),
                   ),
                 ],
               ),

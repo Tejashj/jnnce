@@ -2799,3 +2799,50 @@ def workforce_rebalance(
     store = get_store()
     resolved_org, resolved_tenant, _ = _resolve_scope(store, x_org_id, DEFAULT_TENANT_ID)
     return rebalance_workforce(store=store, org_id=resolved_org, tenant_id=resolved_tenant)
+
+
+@app.post("/api/genai/generate")
+def genai_generate(
+    payload: dict[str, Any],
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    """Generate UCPMP/DMRA-guardrailed clinical & commercial content."""
+    from backend.ml.genai_studio import generate_guardrailed_content
+
+    store = get_store()
+    resolved_org, _, _ = _resolve_scope(store, x_org_id, DEFAULT_TENANT_ID, payload.get("org_id"))
+    res = generate_guardrailed_content(
+        mode=str(payload.get("mode") or "opd_call_script"),
+        context=dict(payload.get("context") or payload),
+        language=str(payload.get("language") or "English"),
+        raw_draft_override=payload.get("raw_draft_override"),
+    )
+    return {"org_id": resolved_org, **res}
+
+
+@app.post("/api/ml/deep-inference")
+def ml_deep_inference(
+    payload: dict[str, Any],
+    x_org_id: str | None = Header(default=None, alias="X-Org-ID"),
+) -> dict[str, Any]:
+    """Run FT-Transformer + MC Dropout, GAT KOL influence, and Temporal-Attention GRU."""
+    from backend.ml.graph_attention import compute_gat_kol_influence
+    from backend.ml.stockout_forecaster import forecast_conformal_stockout
+    from backend.ml.tabular_dl import predict_lead_with_mc_dropout
+
+    store = get_store()
+    resolved_org, _, _ = _resolve_scope(store, x_org_id, DEFAULT_TENANT_ID, payload.get("org_id"))
+    org_leads = store._select_rows("leads", {"org_id": resolved_org})
+    lead_input = dict(payload.get("lead") or payload)
+    tabular = predict_lead_with_mc_dropout(lead_input, mc_passes=20)
+    gat = compute_gat_kol_influence(org_leads if org_leads else [lead_input])
+    gru = forecast_conformal_stockout(
+        stock_quantity=int(payload.get("stock_quantity") or 180),
+        daily_burn_rate=float(payload.get("daily_burn_rate") or 6.5),
+    )
+    return {
+        "org_id": resolved_org,
+        "tabular_dl": tabular,
+        "gat_kol": gat,
+        "conformal_gru": gru,
+    }

@@ -2019,5 +2019,58 @@ class TestEnterpriseFeatures(unittest.TestCase):
         self.assertGreaterEqual(prods_res.json()["count"], 2)
 
 
+    def test_deep_learning_graphrag_and_genai_critic(self) -> None:
+        """Verify FT-Transformer + MC Dropout, GAT KOL influence, Temporal-Attention GRU,
+        and GenAI UCPMP/DMRA Constitutional Critic rewrites."""
+        org_id = self.client.post(
+            "/api/auth/org-signup",
+            json={
+                "name": "DeepLab Pharma",
+                "license_no": "DL-KA-2026-8888",
+                "firebase_id_token": "dev:uid-deeplab:ops@deeplab.in",
+            },
+        ).json()["org_id"]
+        headers = {"X-Org-ID": org_id}
+
+        # 1. Deep Inference (FT-Transformer + MC Dropout + GAT + Conformal GRU)
+        dl_res = self.client.post(
+            "/api/ml/deep-inference",
+            headers=headers,
+            json={
+                "lead": {
+                    "organization_name": "Apex Heart Institute",
+                    "track_type": "Rx",
+                    "specialty": "Cardiology",
+                    "rules_score": 82.0,
+                    "kol_influence_score": 76.0,
+                },
+                "stock_quantity": 150,
+                "daily_burn_rate": 5.0,
+            },
+        )
+        self.assertEqual(dl_res.status_code, 200)
+        dl_body = dl_res.json()
+        self.assertIn("epistemic_uncertainty_pct", dl_body["tabular_dl"])
+        self.assertEqual(dl_body["tabular_dl"]["mc_passes"], 20)
+        self.assertIn("mean_cascade_lift", dl_body["gat_kol"])
+        self.assertIn("days_to_stockout_p50", dl_body["conformal_gru"])
+
+        # 2. GenAI Studio + UCPMP/DMRA Critic Rewrite
+        genai_res = self.client.post(
+            "/api/genai/generate",
+            headers=headers,
+            json={
+                "mode": "opd_call_script",
+                "raw_draft_override": "This product cures diabetes with a free vacation for top prescribers.",
+            },
+        )
+        self.assertEqual(genai_res.status_code, 200)
+        g_body = genai_res.json()
+        self.assertEqual(g_body["compliance_badge"], "UCPMP & DMRA Verified")
+        self.assertGreaterEqual(g_body["critic_rewrites_count"], 2)
+        self.assertNotIn("cures diabetes", g_body["compliant_output"].lower())
+        self.assertNotIn("free vacation", g_body["compliant_output"].lower())
+
+
 if __name__ == "__main__":
     unittest.main()

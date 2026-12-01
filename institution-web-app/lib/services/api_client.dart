@@ -136,6 +136,33 @@ class InstitutionApiClient {
     if (path.contains('/api/analytics/kol-graph')) {
       return {'nodes': <Map<String, dynamic>>[], 'edges': <Map<String, dynamic>>[]};
     }
+    if (path.contains('/api/ml/deep-inference')) {
+      return {
+        'org_id': orgId,
+        'tabular_dl': {
+          'conversion_probability': 0.78,
+          'epistemic_uncertainty_pct': 3.4,
+          'ft_transformer_score': 79.2,
+          'xgboost_score': 76.5,
+          'mc_passes': 20,
+        },
+        'gat_kol': {'mean_cascade_lift': 2.1, 'architecture': '2-Layer PyTorch GAT'},
+        'conformal_gru': {
+          'days_to_stockout_p10': 23.0,
+          'days_to_stockout_p50': 28.5,
+          'days_to_stockout_p90': 34.0,
+        },
+      };
+    }
+    if (path.contains('/api/genai/generate')) {
+      return {
+        'org_id': orgId,
+        'compliance_badge': 'UCPMP & DMRA Verified',
+        'critic_rewrites_count': 0,
+        'compliant_output':
+            'Executive Territory Brief (Cloud Sync): Prioritize Cardiology & Oncology KOLs with >=2.0x GAT cascade lift and FEFO-verified stock.',
+      };
+    }
     if (path.contains('/health')) {
       return {'status': 'cloud_sync', 'database_mode': 'firestore', 'realtime_bus': 'firebase_firestore'};
     }
