@@ -73,18 +73,19 @@ class _ClinicalPeerCardState extends ConsumerState<ClinicalPeerCard> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final result = ref.watch(institutionAppProvider).peerRecommendationResult;
     final recs = (result?['recommendations'] as List?) ?? [];
 
     return GlassCard(
-      borderColor: PharmaLeadColors.infoSky.withValues(alpha: 0.6),
+      borderColor: p.infoSky.withValues(alpha: 0.6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SectionHeader(
+          SectionHeader(
             icon: Icons.psychology_outlined,
             title: 'SENIOR KOL → JUNIOR PECULIAR-CASE TREATMENT RECOMMENDATIONS (TF-IDF + NETWORKX + AGE SAFETY)',
-            accentColor: PharmaLeadColors.infoSky,
+            accentColor: p.infoSky,
           ),
           const SizedBox(height: 12),
           Wrap(
@@ -147,16 +148,16 @@ class _ClinicalPeerCardState extends ConsumerState<ClinicalPeerCard> {
           ),
           if (_statusMsg != null) ...[
             const SizedBox(height: 8),
-            Text(_statusMsg!, style: const TextStyle(color: PharmaLeadColors.hotCritical, fontSize: 12)),
+            Text(_statusMsg!, style: TextStyle(color: p.hotCritical, fontSize: 12)),
           ],
           if (result != null) ...[
             const SizedBox(height: 12),
             Text(
               'Matched ${recs.length} Safety-Verified Protocol(s) · Filtered Unsafe: ${result['filtered_unsafe_count'] ?? 0}',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
-                color: PharmaLeadColors.textSecondary,
+                color: p.textSecondary,
               ),
             ),
             const SizedBox(height: 8),
@@ -165,7 +166,7 @@ class _ClinicalPeerCardState extends ConsumerState<ClinicalPeerCard> {
               return GlassCard(
                 margin: const EdgeInsets.only(bottom: 8),
                 padding: const EdgeInsets.all(12),
-                borderColor: PharmaLeadColors.clinicalTeal.withValues(alpha: 0.65),
+                borderColor: p.clinicalTeal.withValues(alpha: 0.65),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -174,25 +175,29 @@ class _ClinicalPeerCardState extends ConsumerState<ClinicalPeerCard> {
                         Expanded(
                           child: Text(
                             '${r['product_name']} (${r['prescribed_product_code']})',
-                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13,
+                              color: p.textPrimary,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 8),
                         StatusBadge(
                           label: '${r['case_similarity_pct']}% Match · SAFE',
-                          color: PharmaLeadColors.compliantGreen,
+                          color: p.compliantGreen,
                         ),
                       ],
                     ),
                     const SizedBox(height: 4),
                     Text(
                       '${r['senior_kol_name']} · ${r['hospital_link']}',
-                      style: const TextStyle(fontSize: 11, color: PharmaLeadColors.infoSky),
+                      style: TextStyle(fontSize: 11, color: p.infoSky),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       r['clinical_rationale']?.toString() ?? '',
-                      style: const TextStyle(fontSize: 11, color: PharmaLeadColors.textPrimary),
+                      style: TextStyle(fontSize: 11, color: p.textPrimary),
                     ),
                   ],
                 ),

@@ -226,13 +226,14 @@ class _AddMedicinesStudioViewState
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final reports = ((_scrutinyResult?['reports'] as List?) ?? [])
         .map((e) => Map<String, dynamic>.from(e as Map))
         .toList();
     final voiceSummary = _scrutinyResult?['voice_summary']?.toString() ?? '';
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(PharmaLeadSpacing.lg),
       children: [
         GlassCard(
           child: Column(
@@ -243,7 +244,7 @@ class _AddMedicinesStudioViewState
                 title: 'Add Medicines & 5-Layer Scrutiny Studio',
                 subtitle:
                     'Scrutinize Composition & FDCs, Schedule/UCPMP/DMRA, Demographic Safety, Portfolio DDI, and FEFO Cold-Chain Stock before registering.',
-                accentColor: PharmaLeadColors.clinicalTealBright,
+                accentColor: p.clinicalTealBright,
                 trailing: voiceSummary.isNotEmpty
                     ? VoiceSpeakButton(text: voiceSummary, label: 'Listen to Audit Summary')
                     : null,
@@ -261,7 +262,7 @@ class _AddMedicinesStudioViewState
           ),
         ),
         const SizedBox(height: 14),
-        if (_mode == 0) _buildBuilderMode() else _buildBulkMode(),
+        if (_mode == 0) _buildBuilderMode(p) else _buildBulkMode(p),
         const SizedBox(height: 14),
         Wrap(
           spacing: 12,
@@ -281,18 +282,10 @@ class _AddMedicinesStudioViewState
         ),
         if (_statusBanner != null) ...[
           const SizedBox(height: 14),
-          GlassCard(
-            borderColor: _bannerIsError ? PharmaLeadColors.hotCritical : PharmaLeadColors.clinicalTealBright,
-            child: Row(
-              children: [
-                Icon(
-                  _bannerIsError ? Icons.error_outline : Icons.check_circle_outline,
-                  color: _bannerIsError ? PharmaLeadColors.hotCritical : PharmaLeadColors.clinicalTealBright,
-                ),
-                const SizedBox(width: 10),
-                Expanded(child: Text(_statusBanner!, style: const TextStyle(fontSize: 13))),
-              ],
-            ),
+          AppBanner(
+            message: _statusBanner!,
+            color: _bannerIsError ? p.hotCritical : p.clinicalTealBright,
+            icon: _bannerIsError ? Icons.error_outline : Icons.check_circle_outline,
           ),
         ],
         if (reports.isNotEmpty) ...[
@@ -301,16 +294,16 @@ class _AddMedicinesStudioViewState
             icon: Icons.shield_outlined,
             title: '5-Layer Scrutiny Reports (${reports.length})',
             subtitle: 'Color-coded pass, warning, and regulatory block breakdown.',
-            accentColor: PharmaLeadColors.clinicalTealBright,
+            accentColor: p.clinicalTealBright,
           ),
           const SizedBox(height: 10),
-          ...reports.map(_buildReportCard),
+          ...reports.map((r) => _buildReportCard(p, r)),
         ],
       ],
     );
   }
 
-  Widget _buildBuilderMode() {
+  Widget _buildBuilderMode(PharmaLeadPalette p) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -342,7 +335,7 @@ class _AddMedicinesStudioViewState
                     const Spacer(),
                     if (_drafts.length > 1)
                       IconButton(
-                        icon: const Icon(Icons.delete_outline, size: 18, color: PharmaLeadColors.hotCritical),
+                        icon: Icon(Icons.delete_outline, size: 18, color: p.hotCritical),
                         onPressed: () => setState(() => _drafts.removeAt(i).dispose()),
                       ),
                   ],
@@ -434,14 +427,14 @@ class _AddMedicinesStudioViewState
     );
   }
 
-  Widget _buildBulkMode() {
+  Widget _buildBulkMode(PharmaLeadPalette p) {
     return GlassCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             'Paste CSV (sku, name, composition, track, schedule, indication, units, expiry_date, storage) or JSON array:',
-            style: TextStyle(fontSize: 12, color: PharmaLeadColors.textSecondary),
+            style: TextStyle(fontSize: 12, color: p.textSecondary),
           ),
           const SizedBox(height: 8),
           TextField(
@@ -456,14 +449,14 @@ class _AddMedicinesStudioViewState
     );
   }
 
-  Widget _buildReportCard(Map<String, dynamic> r) {
+  Widget _buildReportCard(PharmaLeadPalette p, Map<String, dynamic> r) {
     final verdict = r['verdict']?.toString() ?? 'Approved';
     final score = r['scrutiny_score'] ?? 0;
     final Color borderColor = verdict == 'Blocked'
-        ? PharmaLeadColors.hotCritical
+        ? p.hotCritical
         : (verdict == 'Approved_With_Warnings'
-            ? PharmaLeadColors.warmWarning
-            : PharmaLeadColors.compliantGreen);
+            ? p.warmWarning
+            : p.compliantGreen);
 
     final layers = Map<String, dynamic>.from((r['layers'] as Map?) ?? {});
     final blocks = (r['blocks'] as List?) ?? [];
@@ -482,7 +475,7 @@ class _AddMedicinesStudioViewState
               Expanded(
                 child: Text(
                   '${r['name'] ?? ''} (${r['sku'] ?? ''}) · Score: $score/100',
-                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: p.textPrimary),
                 ),
               ),
               VoiceSpeakButton(text: r['voice_summary']?.toString() ?? ''),
@@ -497,19 +490,19 @@ class _AddMedicinesStudioViewState
               return Chip(
                 label: Text('${e.key}: ${st.toUpperCase()}', style: const TextStyle(fontSize: 11)),
                 backgroundColor: (st == 'block'
-                        ? PharmaLeadColors.hotCritical
-                        : (st == 'warn' ? PharmaLeadColors.warmWarning : PharmaLeadColors.compliantGreen))
+                        ? p.hotCritical
+                        : (st == 'warn' ? p.warmWarning : p.compliantGreen))
                     .withValues(alpha: 0.15),
               );
             }).toList(),
           ),
           if (blocks.isNotEmpty) ...[
             const SizedBox(height: 6),
-            ...blocks.map((b) => Text('• BLOCK: $b', style: const TextStyle(color: PharmaLeadColors.hotCritical, fontSize: 12))),
+            ...blocks.map((b) => Text('• BLOCK: $b', style: TextStyle(color: p.hotCritical, fontSize: 12))),
           ],
           if (warnings.isNotEmpty) ...[
             const SizedBox(height: 4),
-            ...warnings.map((w) => Text('• WARN: $w', style: const TextStyle(color: PharmaLeadColors.warmWarning, fontSize: 12))),
+            ...warnings.map((w) => Text('• WARN: $w', style: TextStyle(color: p.warmWarning, fontSize: 12))),
           ],
         ],
       ),

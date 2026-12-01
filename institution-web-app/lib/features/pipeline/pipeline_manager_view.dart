@@ -61,7 +61,6 @@ class _PipelineManagerViewState extends ConsumerState<PipelineManagerView> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF0D131E),
       builder: (_) => _LeadDetail360Sheet(lead: lead),
     );
   }
@@ -239,7 +238,7 @@ class _PipelineManagerViewState extends ConsumerState<PipelineManagerView> {
                   ),
                   if (dialogError != null) ...[
                     const SizedBox(height: 10),
-                    Text(dialogError!, style: const TextStyle(color: Color(0xFFFB7185), fontSize: 12)),
+                    Text(dialogError!, style: TextStyle(color: ctx.palette.hotCritical, fontSize: 12)),
                   ],
                 ],
               ),
@@ -324,15 +323,16 @@ class _PipelineManagerViewState extends ConsumerState<PipelineManagerView> {
       return matchesSearch && matchesTrack && matchesPrio && matchesStage;
     }).toList();
 
+    final p = context.palette;
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(PharmaLeadSpacing.lg),
       children: [
         SectionHeader(
           icon: Icons.filter_alt_outlined,
           title: 'Leads & Dual-Track Pipeline (${filtered.length})',
           subtitle:
               'Filter hospital and retail leads by track, priority, or stage, inspect AI score reasons, or quick-add a lead.',
-          accentColor: PharmaLeadColors.clinicalTealBright,
+          accentColor: p.clinicalTealBright,
           trailing: Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -352,13 +352,11 @@ class _PipelineManagerViewState extends ConsumerState<PipelineManagerView> {
         ),
         if (_bannerMsg != null) ...[
           const SizedBox(height: 10),
-          GlassCard(
-            padding: const EdgeInsets.all(12),
-            borderColor: PharmaLeadColors.clinicalTeal.withValues(alpha: 0.55),
-            child: Text(
-              _bannerMsg!,
-              style: const TextStyle(color: PharmaLeadColors.clinicalTealBright, fontSize: 12),
-            ),
+          AppBanner(
+            message: _bannerMsg!,
+            color: p.clinicalTealBright,
+            icon: Icons.check_circle_outline,
+            onDismiss: () => setState(() => _bannerMsg = null),
           ),
         ],
         const SizedBox(height: 12),
@@ -367,15 +365,14 @@ class _PipelineManagerViewState extends ConsumerState<PipelineManagerView> {
           runSpacing: 10,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            SizedBox(
-              width: 260,
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 260),
               child: TextField(
                 onChanged: (v) => setState(() => _search = v),
                 decoration: const InputDecoration(
                   prefixIcon: Icon(Icons.search),
                   hintText: 'Search doctor, hospital, pharmacy, zone...',
                   isDense: true,
-                  border: OutlineInputBorder(),
                 ),
               ),
             ),
@@ -434,63 +431,67 @@ class _PipelineManagerViewState extends ConsumerState<PipelineManagerView> {
           ],
         ),
         const SizedBox(height: 14),
-        ...filtered.map(
-          (lead) => Card(
-            color: PharmaLeadColors.surface,
-            margin: const EdgeInsets.only(bottom: 10),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-              side: BorderSide(color: PharmaLeadColors.hairlineBorder),
-            ),
-            child: ListTile(
-              onTap: () => _openLeadDetailSheet(lead),
-              leading: CircleAvatar(
-                backgroundColor: lead.trackType == 'Rx'
-                    ? const Color(0xFF38BDF8).withValues(alpha: 0.16)
-                    : const Color(0xFFF59E0B).withValues(alpha: 0.16),
-                child: Text(
-                  lead.trackType,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    color: lead.trackType == 'Rx'
-                        ? const Color(0xFF38BDF8)
-                        : const Color(0xFFF59E0B),
+        if (filtered.isEmpty)
+          const EmptyStateCard(
+            icon: Icons.layers_clear_outlined,
+            title: 'No matching leads',
+            subtitle: 'Adjust your search or track/priority/stage filters, or quick-add a new lead.',
+          )
+        else
+          ...filtered.map(
+            (lead) => Card(
+              color: p.surface,
+              margin: const EdgeInsets.only(bottom: 10),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: BorderSide(color: p.hairlineBorder),
+              ),
+              child: ListTile(
+                onTap: () => _openLeadDetailSheet(lead),
+                leading: CircleAvatar(
+                  backgroundColor: lead.trackType == 'Rx'
+                      ? p.infoSky.withValues(alpha: 0.16)
+                      : p.warmWarning.withValues(alpha: 0.16),
+                  child: Text(
+                    lead.trackType,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: lead.trackType == 'Rx' ? p.infoSky : p.warmWarning,
+                    ),
                   ),
                 ),
-              ),
-              title: Text(lead.fullName, style: const TextStyle(fontWeight: FontWeight.w700)),
-              subtitle: Text(
-                '${lead.organizationName} · ${lead.cityZone} · Rep: ${lead.assignedRepName ?? 'Auto'}',
-                style: const TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
-              ),
-              trailing: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    '${lead.priority} · ${lead.mlScore.toStringAsFixed(1)}',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w800,
-                      color: lead.priority == 'Hot'
-                          ? const Color(0xFFFB7185)
-                          : const Color(0xFF14B8A6),
+                title: Text(
+                  lead.fullName,
+                  style: TextStyle(fontWeight: FontWeight.w700, color: p.textPrimary),
+                ),
+                subtitle: Text(
+                  '${lead.organizationName} · ${lead.cityZone} · Rep: ${lead.assignedRepName ?? 'Auto'}',
+                  style: TextStyle(fontSize: 12, color: p.textSecondary),
+                ),
+                trailing: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      '${lead.priority} · ${lead.mlScore.toStringAsFixed(1)}',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: lead.priority == 'Hot' ? p.hotCritical : p.clinicalTealBright,
+                      ),
                     ),
-                  ),
-                  Text(
-                    lead.slaBreached ? 'SLA BREACHED' : lead.stage.replaceAll('_', ' '),
-                    style: TextStyle(
-                      fontSize: 10,
-                      color: lead.slaBreached
-                          ? const Color(0xFFFB7185)
-                          : const Color(0xFF94A3B8),
+                    Text(
+                      lead.slaBreached ? 'SLA BREACHED' : lead.stage.replaceAll('_', ' '),
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: lead.slaBreached ? p.hotCritical : p.textSecondary,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
-        ),
       ],
     );
   }
@@ -570,16 +571,16 @@ class _LeadDetail360SheetState extends ConsumerState<_LeadDetail360Sheet> {
                           child: Text(
                             '${widget.lead.organizationName} · ${widget.lead.trackType}',
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
-                              color: PharmaLeadColors.textSecondary,
+                              color: context.palette.textSecondary,
                             ),
                           ),
                         ),
                         const SizedBox(width: 8),
                         StatusBadge(
                           label: 'ML ${widget.lead.mlScore.toStringAsFixed(1)} · Conf ${(widget.lead.aiConfidence * 100).toStringAsFixed(0)}%',
-                          color: PharmaLeadColors.clinicalTealBright,
+                          color: context.palette.clinicalTealBright,
                         ),
                       ],
                     ),
@@ -592,7 +593,7 @@ class _LeadDetail360SheetState extends ConsumerState<_LeadDetail360Sheet> {
 
           if (_toast != null) ...[
             const SizedBox(height: 8),
-            Text(_toast!, style: const TextStyle(color: PharmaLeadColors.warmWarning, fontSize: 12)),
+            Text(_toast!, style: TextStyle(color: context.palette.warmWarning, fontSize: 12)),
           ],
 
           const SizedBox(height: 14),
@@ -604,20 +605,41 @@ class _LeadDetail360SheetState extends ConsumerState<_LeadDetail360Sheet> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const SectionHeader(
+                  SectionHeader(
                     icon: Icons.bar_chart_rounded,
                     title: 'SHAP FEATURE ATTRIBUTIONS',
-                    accentColor: PharmaLeadColors.clinicalTealBright,
+                    accentColor: context.palette.clinicalTealBright,
                   ),
                   const SizedBox(height: 12),
                   SizedBox(
                     height: 130,
                     child: BarChart(
                       BarChartData(
+                        gridData: FlGridData(
+                          show: true,
+                          getDrawingHorizontalLine: (_) => FlLine(
+                            color: context.palette.hairlineBorder,
+                            strokeWidth: 1,
+                          ),
+                          getDrawingVerticalLine: (_) => FlLine(
+                            color: context.palette.hairlineBorder,
+                            strokeWidth: 1,
+                          ),
+                        ),
                         borderData: FlBorderData(show: false),
                         titlesData: FlTitlesData(
                           topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
                           rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                          leftTitles: AxisTitles(
+                            sideTitles: SideTitles(
+                              showTitles: true,
+                              reservedSize: 30,
+                              getTitlesWidget: (v, meta) => Text(
+                                meta.formattedValue,
+                                style: TextStyle(fontSize: 9, color: context.palette.textSecondary),
+                              ),
+                            ),
+                          ),
                           bottomTitles: AxisTitles(
                             sideTitles: SideTitles(
                               showTitles: true,
@@ -629,7 +651,7 @@ class _LeadDetail360SheetState extends ConsumerState<_LeadDetail360Sheet> {
                                 final label = shapList[idx].replaceFirst(RegExp(r'^[+-]?\d+\s+'), '');
                                 return Text(
                                   label.length > 10 ? label.substring(0, 10) : label,
-                                  style: const TextStyle(fontSize: 9),
+                                  style: TextStyle(fontSize: 9, color: context.palette.textSecondary),
                                 );
                               },
                             ),
@@ -644,8 +666,8 @@ class _LeadDetail360SheetState extends ConsumerState<_LeadDetail360Sheet> {
                               BarChartRodData(
                                 toY: val,
                                 color: val >= 0
-                                    ? PharmaLeadColors.clinicalTealBright
-                                    : PharmaLeadColors.hotCritical,
+                                    ? context.palette.clinicalTealBright
+                                    : context.palette.hotCritical,
                                 width: 16,
                                 borderRadius: BorderRadius.circular(4),
                               ),
@@ -665,14 +687,14 @@ class _LeadDetail360SheetState extends ConsumerState<_LeadDetail360Sheet> {
           if (cfs.isNotEmpty)
             GlassCard(
               padding: const EdgeInsets.all(14),
-              borderColor: PharmaLeadColors.warmWarning.withValues(alpha: 0.45),
+              borderColor: context.palette.warmWarning.withValues(alpha: 0.45),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const SectionHeader(
+                  SectionHeader(
                     icon: Icons.lightbulb_outline,
                     title: 'WHAT-IF COUNTERFACTUAL TIPS',
-                    accentColor: PharmaLeadColors.warmWarning,
+                    accentColor: context.palette.warmWarning,
                   ),
                   const SizedBox(height: 10),
                   ...cfs.map((c) {
@@ -684,6 +706,7 @@ class _LeadDetail360SheetState extends ConsumerState<_LeadDetail360Sheet> {
                         style: PharmaLeadTheme.numericStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w500,
+                          context: context,
                         ),
                       ),
                     );
@@ -695,12 +718,12 @@ class _LeadDetail360SheetState extends ConsumerState<_LeadDetail360Sheet> {
           const SizedBox(height: 12),
 
           // Opportunity Stage Progression
-          const Text(
+          Text(
             'OPPORTUNITY STAGE',
             style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w800,
-              color: PharmaLeadColors.textSecondary,
+              color: context.palette.textSecondary,
             ),
           ),
           const SizedBox(height: 6),
@@ -723,12 +746,12 @@ class _LeadDetail360SheetState extends ConsumerState<_LeadDetail360Sheet> {
 
           // Manual Rep Override
           if (reps.isNotEmpty) ...[
-            const Text(
+            Text(
               'MANUAL REP OVERRIDE (AUDITED)',
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w800,
-                color: PharmaLeadColors.textSecondary,
+                color: context.palette.textSecondary,
               ),
             ),
             const SizedBox(height: 6),
@@ -774,12 +797,12 @@ class _LeadDetail360SheetState extends ConsumerState<_LeadDetail360Sheet> {
 
           const SizedBox(height: 14),
           if (widget.lead.enrichmentJson.isNotEmpty) ...[
-            const Text(
+            Text(
               '6-AGENT DISCOVERY & SCRAPER INTELLIGENCE',
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w800,
-                color: PharmaLeadColors.clinicalTealBright,
+                color: context.palette.clinicalTealBright,
               ),
             ),
             const SizedBox(height: 8),
@@ -794,21 +817,21 @@ class _LeadDetail360SheetState extends ConsumerState<_LeadDetail360Sheet> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
+                    Text(
                       'UCPMP ANNUAL QUOTA USED',
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w800,
-                        color: PharmaLeadColors.textSecondary,
+                        color: context.palette.textSecondary,
                       ),
                     ),
                     StatusBadge(
                       label: '$ytdPacks / 12 Packs',
                       color: ytdPacks >= 12
-                          ? PharmaLeadColors.hotCritical
+                          ? context.palette.hotCritical
                           : (ytdPacks >= 9
-                              ? PharmaLeadColors.warmWarning
-                              : PharmaLeadColors.compliantGreen),
+                              ? context.palette.warmWarning
+                              : context.palette.compliantGreen),
                     ),
                   ],
                 ),
@@ -819,11 +842,11 @@ class _LeadDetail360SheetState extends ConsumerState<_LeadDetail360Sheet> {
                     minHeight: 7,
                     value: (ytdPacks / 12.0).clamp(0.0, 1.0),
                     color: ytdPacks >= 12
-                        ? PharmaLeadColors.hotCritical
+                        ? context.palette.hotCritical
                         : (ytdPacks >= 9
-                            ? PharmaLeadColors.warmWarning
-                            : PharmaLeadColors.clinicalTealBright),
-                    backgroundColor: PharmaLeadColors.inputFill,
+                            ? context.palette.warmWarning
+                            : context.palette.clinicalTealBright),
+                    backgroundColor: context.palette.inputFill,
                   ),
                 ),
               ],

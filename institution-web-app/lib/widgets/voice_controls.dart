@@ -84,19 +84,18 @@ class _VoiceMicButtonState extends State<VoiceMicButton> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Tooltip(
       message: _listening ? 'Listening... Tap to stop' : widget.tooltip,
       child: IconButton(
         onPressed: _available ? _toggleListen : null,
         icon: Icon(
           _listening ? Icons.mic : Icons.mic_none_outlined,
-          color: _listening
-              ? PharmaLeadColors.hotCritical
-              : PharmaLeadColors.clinicalTealBright,
+          color: _listening ? p.hotCritical : p.clinicalTealBright,
         ),
         style: _listening
             ? IconButton.styleFrom(
-                backgroundColor: PharmaLeadColors.hotCritical.withValues(alpha: 0.16),
+                backgroundColor: p.hotCritical.withValues(alpha: 0.16),
               )
             : null,
       ),
@@ -157,15 +156,14 @@ class _VoiceSpeakButtonState extends State<VoiceSpeakButton> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     if (widget.label != null) {
       return OutlinedButton.icon(
         onPressed: _toggleSpeak,
         icon: Icon(
           _speaking ? Icons.stop_circle_outlined : Icons.volume_up_outlined,
           size: 16,
-          color: _speaking
-              ? PharmaLeadColors.hotCritical
-              : PharmaLeadColors.clinicalTealBright,
+          color: _speaking ? p.hotCritical : p.clinicalTealBright,
         ),
         label: Text(_speaking ? 'Stop Audio' : widget.label!),
       );
@@ -177,9 +175,7 @@ class _VoiceSpeakButtonState extends State<VoiceSpeakButton> {
         icon: Icon(
           _speaking ? Icons.stop_circle_outlined : Icons.volume_up_outlined,
           size: 18,
-          color: _speaking
-              ? PharmaLeadColors.hotCritical
-              : PharmaLeadColors.clinicalTealBright,
+          color: _speaking ? p.hotCritical : p.clinicalTealBright,
         ),
       ),
     );

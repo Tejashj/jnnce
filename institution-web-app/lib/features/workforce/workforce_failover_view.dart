@@ -225,9 +225,9 @@ class _WorkforceFailoverViewState extends ConsumerState<WorkforceFailoverView> {
                     ],
                   ),
                   const SizedBox(height: 10),
-                  const Text(
+                  Text(
                     'Max Capacity Quick-Select',
-                    style: TextStyle(fontSize: 11, color: PharmaLeadColors.textSecondary),
+                    style: TextStyle(fontSize: 11, color: ctx.palette.textSecondary),
                   ),
                   const SizedBox(height: 6),
                   Wrap(
@@ -261,7 +261,7 @@ class _WorkforceFailoverViewState extends ConsumerState<WorkforceFailoverView> {
                   ),
                   if (dialogError != null) ...[
                     const SizedBox(height: 10),
-                    Text(dialogError!, style: const TextStyle(color: Color(0xFFFB7185), fontSize: 12)),
+                    Text(dialogError!, style: TextStyle(color: ctx.palette.hotCritical, fontSize: 12)),
                   ],
                 ],
               ),
@@ -329,18 +329,19 @@ class _WorkforceFailoverViewState extends ConsumerState<WorkforceFailoverView> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final reps = ref.watch(institutionAppProvider).reps;
     final rxReps = reps.where((r) => r['role_type'] == 'MR_Rx').toList();
     final otcReps = reps.where((r) => r['role_type'] == 'Trade_OTC').toList();
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(PharmaLeadSpacing.lg),
       children: [
         SectionHeader(
           icon: Icons.groups_outlined,
           title: 'Sales Team & Leave (${reps.length} registered)',
           subtitle: 'Manage field reps, monitor capacity, and toggle availability to auto-reroute leads when someone is on leave.',
-          accentColor: PharmaLeadColors.textSecondary,
+          accentColor: p.textSecondary,
           trailing: Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -361,37 +362,36 @@ class _WorkforceFailoverViewState extends ConsumerState<WorkforceFailoverView> {
           ),
         ),
         const SizedBox(height: 14),
-        if (_failoverBanner != null)
-          GlassCard(
-            margin: const EdgeInsets.only(bottom: 14),
-            padding: const EdgeInsets.all(12),
-            borderColor: PharmaLeadColors.clinicalTeal.withValues(alpha: 0.6),
-            child: Text(
-              _failoverBanner!,
-              style: const TextStyle(color: PharmaLeadColors.clinicalTealBright),
-            ),
+        if (_failoverBanner != null) ...[
+          AppBanner(
+            message: _failoverBanner!,
+            color: p.clinicalTealBright,
+            icon: Icons.info_outline,
+            onDismiss: () => setState(() => _failoverBanner = null),
           ),
-        _buildGroup('CLINICAL MEDICAL REPRESENTATIVES (MR_RX)', rxReps),
+          const SizedBox(height: 14),
+        ],
+        _buildGroup(p, 'CLINICAL MEDICAL REPRESENTATIVES (MR_RX)', rxReps),
         const SizedBox(height: 20),
-        _buildGroup('OTC RETAIL TRADE EXECUTIVES (TRADE_OTC)', otcReps),
+        _buildGroup(p, 'OTC RETAIL TRADE EXECUTIVES (TRADE_OTC)', otcReps),
       ],
     );
   }
 
-  Widget _buildGroup(String title, List<Map<String, dynamic>> group) {
+  Widget _buildGroup(PharmaLeadPalette p, String title, List<Map<String, dynamic>> group) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SectionHeader(
           icon: Icons.badge_outlined,
           title: '$title (${group.length})',
-          accentColor: PharmaLeadColors.clinicalTealBright,
+          accentColor: p.clinicalTealBright,
         ),
         const SizedBox(height: 10),
         if (group.isEmpty)
-          const Text(
+          Text(
             'No reps registered in this track yet. Click "Add Sales Rep" to onboard field reps.',
-            style: TextStyle(color: PharmaLeadColors.textSecondary),
+            style: TextStyle(color: p.textSecondary),
           )
         else
           Wrap(
@@ -402,8 +402,7 @@ class _WorkforceFailoverViewState extends ConsumerState<WorkforceFailoverView> {
               final maxCap = (rep['max_capacity'] as num?)?.toInt() ?? 50;
               final winRate = ((rep['historical_win_rate'] as num?)?.toDouble() ?? 0.3) * 100;
               final isAvail = rep['is_available'] == true;
-              final statusClr =
-                  isAvail ? PharmaLeadColors.clinicalTealBright : PharmaLeadColors.hotCritical;
+              final statusClr = isAvail ? p.clinicalTealBright : p.hotCritical;
 
               return SizedBox(
                 width: 290,
@@ -421,13 +420,13 @@ class _WorkforceFailoverViewState extends ConsumerState<WorkforceFailoverView> {
                               children: [
                                 Text(
                                   rep['name']?.toString() ?? '',
-                                  style: const TextStyle(fontWeight: FontWeight.w700),
+                                  style: TextStyle(fontWeight: FontWeight.w700, color: p.textPrimary),
                                 ),
                                 Text(
                                   rep['territory_zone']?.toString() ?? '',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 11,
-                                    color: PharmaLeadColors.textSecondary,
+                                    color: p.textSecondary,
                                   ),
                                 ),
                               ],
@@ -435,7 +434,7 @@ class _WorkforceFailoverViewState extends ConsumerState<WorkforceFailoverView> {
                           ),
                           Switch(
                             value: isAvail,
-                            activeThumbColor: PharmaLeadColors.clinicalTealBright,
+                            activeThumbColor: p.clinicalTealBright,
                             onChanged: (val) => _toggleRep(rep, val),
                           ),
                         ],
@@ -449,12 +448,13 @@ class _WorkforceFailoverViewState extends ConsumerState<WorkforceFailoverView> {
                             style: PharmaLeadTheme.numericStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
-                              color: PharmaLeadColors.textPrimary,
+                              color: p.textPrimary,
+                              context: context,
                             ),
                           ),
                           StatusBadge(
                             label: 'Win ${winRate.toStringAsFixed(0)}%',
-                            color: PharmaLeadColors.infoSky,
+                            color: p.infoSky,
                           ),
                         ],
                       ),
@@ -464,7 +464,7 @@ class _WorkforceFailoverViewState extends ConsumerState<WorkforceFailoverView> {
                         child: LinearProgressIndicator(
                           minHeight: 7,
                           value: (active / (maxCap > 0 ? maxCap : 1)).clamp(0.0, 1.0),
-                          backgroundColor: PharmaLeadColors.inputFill,
+                          backgroundColor: p.inputFill,
                           color: statusClr,
                         ),
                       ),

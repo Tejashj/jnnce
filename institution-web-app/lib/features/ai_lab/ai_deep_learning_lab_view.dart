@@ -76,24 +76,25 @@ class _AiDeepLearningLabViewState extends ConsumerState<AiDeepLearningLabView> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final tab = (_dlResult?['tabular_dl'] as Map?) ?? {};
     final gat = (_dlResult?['gat_kol'] as Map?) ?? {};
     final gru = (_dlResult?['conformal_gru'] as Map?) ?? {};
     final genaiOut = _genaiResult?['compliant_output']?.toString() ?? '';
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(PharmaLeadSpacing.lg),
       children: [
         GlassCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const SectionHeader(
+              SectionHeader(
                 icon: Icons.psychology_outlined,
                 title: 'AI & Deep Learning Lab',
                 subtitle:
                     'FT-Transformer + XGBoost (20-pass MC Dropout), 2-Layer PyTorch GAT, Temporal-Attention GRU, and Guardrailed GenAI Studio.',
-                accentColor: PharmaLeadColors.clinicalTealBright,
+                accentColor: p.clinicalTealBright,
               ),
               const SizedBox(height: 12),
               Wrap(
@@ -162,7 +163,7 @@ class _AiDeepLearningLabViewState extends ConsumerState<AiDeepLearningLabView> {
                         value: '${((tab['conversion_probability'] as num? ?? 0) * 100).toStringAsFixed(1)}%',
                         subtitle: 'MC Uncertainty: ±${tab['epistemic_uncertainty_pct'] ?? 0}%',
                         icon: Icons.hub_outlined,
-                        accentColor: PharmaLeadColors.clinicalTealBright,
+                        accentColor: p.clinicalTealBright,
                       ),
                     ),
                     SizedBox(
@@ -172,7 +173,7 @@ class _AiDeepLearningLabViewState extends ConsumerState<AiDeepLearningLabView> {
                         value: '${gat['mean_cascade_lift'] ?? 1.4}x',
                         subtitle: '2-Layer PyTorch GAT',
                         icon: Icons.share_outlined,
-                        accentColor: PharmaLeadColors.infoSky,
+                        accentColor: p.infoSky,
                       ),
                     ),
                     SizedBox(
@@ -182,7 +183,7 @@ class _AiDeepLearningLabViewState extends ConsumerState<AiDeepLearningLabView> {
                         value: '${gru['days_to_stockout_p50'] ?? 28}d (P50)',
                         subtitle: 'P10: ${gru['days_to_stockout_p10'] ?? 23}d · P90: ${gru['days_to_stockout_p90'] ?? 33}d',
                         icon: Icons.timeline_outlined,
-                        accentColor: PharmaLeadColors.warmWarning,
+                        accentColor: p.warmWarning,
                       ),
                     ),
                   ],
@@ -200,7 +201,7 @@ class _AiDeepLearningLabViewState extends ConsumerState<AiDeepLearningLabView> {
                 icon: Icons.verified_user_outlined,
                 title: 'Guardrailed GenAI Studio (UCPMP & DMRA Critic)',
                 subtitle: 'Generates compliant OPD scripts, multilingual briefs, counseling sheets, and territory plans.',
-                accentColor: PharmaLeadColors.compliantGreen,
+                accentColor: p.compliantGreen,
                 trailing: genaiOut.isNotEmpty
                     ? VoiceSpeakButton(text: genaiOut, label: 'Read Aloud')
                     : null,

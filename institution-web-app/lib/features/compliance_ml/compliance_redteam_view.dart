@@ -90,25 +90,26 @@ class _ComplianceRedTeamViewState extends ConsumerState<ComplianceRedTeamView> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final state = ref.watch(institutionAppProvider);
     final logs = state.complianceLogs;
     final adrs = (state.safetyEvents['adrs'] as List?) ?? [];
     final msls = (state.safetyEvents['medical_inquiries'] as List?) ?? [];
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(PharmaLeadSpacing.lg),
       children: [
         // Interactive Red-Team Sandbox
         GlassCard(
-          borderColor: PharmaLeadColors.warmWarning.withValues(alpha: 0.65),
+          borderColor: p.warmWarning.withValues(alpha: 0.65),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const SectionHeader(
+              SectionHeader(
                 icon: Icons.security_outlined,
                 title: 'Marketing Message Safety Check',
                 subtitle: 'Test draft messages for legal compliance (no off-label or cure claims) before sending.',
-                accentColor: PharmaLeadColors.warmWarning,
+                accentColor: p.warmWarning,
               ),
               const SizedBox(height: 12),
               Row(
@@ -170,14 +171,14 @@ class _ComplianceRedTeamViewState extends ConsumerState<ComplianceRedTeamView> {
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: (_redTeamResult!['blocked'] == true
-                            ? PharmaLeadColors.hotCritical
-                            : PharmaLeadColors.clinicalTeal)
+                            ? p.hotCritical
+                            : p.clinicalTeal)
                         .withValues(alpha: 0.14),
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
                       color: _redTeamResult!['blocked'] == true
-                          ? PharmaLeadColors.hotCritical
-                          : PharmaLeadColors.clinicalTealBright,
+                          ? p.hotCritical
+                          : p.clinicalTealBright,
                     ),
                   ),
                   child: Column(
@@ -188,19 +189,19 @@ class _ComplianceRedTeamViewState extends ConsumerState<ComplianceRedTeamView> {
                             ? 'BLOCKED (${_redTeamResult!['regulation_cited']})'
                             : 'APPROVED',
                         color: _redTeamResult!['blocked'] == true
-                            ? PharmaLeadColors.hotCritical
-                            : PharmaLeadColors.compliantGreen,
+                            ? p.hotCritical
+                            : p.compliantGreen,
                       ),
                       const SizedBox(height: 6),
                       Text(
                         'Violated Rules: ${((_redTeamResult!['violated_rules'] as List?) ?? []).join(', ')}',
-                        style: const TextStyle(fontSize: 12),
+                        style: TextStyle(fontSize: 12, color: p.textPrimary),
                       ),
                       Text(
                         'SHA-256 Chain: ${_redTeamResult!['audit_hash'] ?? ''}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 10,
-                          color: PharmaLeadColors.textSecondary,
+                          color: p.textSecondary,
                         ),
                       ),
                     ],
@@ -221,7 +222,7 @@ class _ComplianceRedTeamViewState extends ConsumerState<ComplianceRedTeamView> {
               SectionHeader(
                 icon: Icons.verified_user_outlined,
                 title: 'HUMAN-IN-THE-LOOP COMPLIANCE QUEUE (${logs.length})',
-                accentColor: PharmaLeadColors.clinicalTealBright,
+                accentColor: p.clinicalTealBright,
                 trailing: OutlinedButton.icon(
                   onPressed: logs.isEmpty ? null : () => _downloadComplianceCsv(logs),
                   icon: const Icon(Icons.download_outlined, size: 16),
@@ -243,9 +244,9 @@ class _ComplianceRedTeamViewState extends ConsumerState<ComplianceRedTeamView> {
                           Expanded(
                             child: Text(
                               log['regulation_cited']?.toString() ?? '',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontWeight: FontWeight.w700,
-                                color: PharmaLeadColors.warmWarning,
+                                color: p.warmWarning,
                               ),
                             ),
                           ),
@@ -286,26 +287,26 @@ class _ComplianceRedTeamViewState extends ConsumerState<ComplianceRedTeamView> {
 
         // Pharmacovigilance ADR & MSL Desk
         GlassCard(
-          borderColor: PharmaLeadColors.hotCritical.withValues(alpha: 0.55),
+          borderColor: p.hotCritical.withValues(alpha: 0.55),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SectionHeader(
                 icon: Icons.report_problem_outlined,
                 title: 'PHARMACOVIGILANCE ADRS (${adrs.length}) & MSL INQUIRIES (${msls.length})',
-                accentColor: PharmaLeadColors.hotCritical,
+                accentColor: p.hotCritical,
               ),
               const SizedBox(height: 10),
               if (adrs.isEmpty && msls.isEmpty)
-                const Text(
+                Text(
                   'No ADR escalations or MSL inquiries yet.',
-                  style: TextStyle(color: PharmaLeadColors.textSecondary),
+                  style: TextStyle(color: p.textSecondary),
                 ),
               ...adrs.map((ae) {
                 final m = ae as Map;
                 return ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.warning_amber, color: PharmaLeadColors.hotCritical),
+                  leading: Icon(Icons.warning_amber, color: p.hotCritical),
                   title: Text('${m['severity']} ADR'),
                   subtitle: Text(m['reported_symptoms']?.toString() ?? ''),
                 );
@@ -314,7 +315,7 @@ class _ComplianceRedTeamViewState extends ConsumerState<ComplianceRedTeamView> {
                 final m = inq as Map;
                 return ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.medical_information, color: PharmaLeadColors.infoSky),
+                  leading: Icon(Icons.medical_information, color: p.infoSky),
                   title: Text('MSL Inquiry · ${m['status']}'),
                   subtitle: Text(m['doctor_question']?.toString() ?? ''),
                 );

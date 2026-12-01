@@ -54,6 +54,7 @@ class _ModelGovernanceViewState extends ConsumerState<ModelGovernanceView> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final state = ref.watch(institutionAppProvider);
     final notifier = ref.read(institutionAppProvider.notifier);
     final ml = state.mlMetrics;
@@ -67,18 +68,18 @@ class _ModelGovernanceViewState extends ConsumerState<ModelGovernanceView> {
     final rocAucVal = (val['roc_auc'] as num?)?.toDouble() ?? 0.0;
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(PharmaLeadSpacing.lg),
       children: [
         // ML Validation Metrics
         Wrap(
           spacing: 12,
           runSpacing: 12,
           children: [
-            _metricCard('Precision', val['precision_score']),
-            _metricCard('Recall', val['recall_score']),
-            _metricCard('F1-Score', val['f1_score']),
-            _metricCard('ROC-AUC', val['roc_auc']),
-            _metricCard('Brier Score', val['brier_score']),
+            _metricCard(p, 'Precision', val['precision_score']),
+            _metricCard(p, 'Recall', val['recall_score']),
+            _metricCard(p, 'F1-Score', val['f1_score']),
+            _metricCard(p, 'ROC-AUC', val['roc_auc']),
+            _metricCard(p, 'Brier Score', val['brier_score']),
           ],
         ),
 
@@ -86,7 +87,7 @@ class _ModelGovernanceViewState extends ConsumerState<ModelGovernanceView> {
 
         // Deep Learning Ensemble, Hybrid RAG & Kubernetes Governance
         GlassCard(
-          borderColor: PharmaLeadColors.infoSky.withValues(alpha: 0.55),
+          borderColor: p.infoSky.withValues(alpha: 0.55),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -94,12 +95,10 @@ class _ModelGovernanceViewState extends ConsumerState<ModelGovernanceView> {
                 icon: Icons.hub_outlined,
                 title: 'Deep Learning Ensemble & Hybrid RAG Governance',
                 subtitle: 'XGBoost + PyTorch Stacking · Dense+BM25+RRF Vector Store',
-                accentColor: PharmaLeadColors.infoSky,
+                accentColor: p.infoSky,
                 trailing: StatusBadge(
                   label: k8sActive ? 'K8s · $podName' : 'Docker · $podName',
-                  color: k8sActive
-                      ? PharmaLeadColors.compliantGreen
-                      : PharmaLeadColors.clinicalTealBright,
+                  color: k8sActive ? p.compliantGreen : p.clinicalTealBright,
                 ),
               ),
               const SizedBox(height: 12),
@@ -110,11 +109,11 @@ class _ModelGovernanceViewState extends ConsumerState<ModelGovernanceView> {
                   StatusBadge(
                     label:
                         'Ensemble: ${ml['ml_ensemble'] ?? 'xgboost_pytorch_stacked'} · AUC ${rocAucVal.toStringAsFixed(4)}',
-                    color: PharmaLeadColors.clinicalTealBright,
+                    color: p.clinicalTealBright,
                   ),
                   StatusBadge(
                     label: 'RAG (${ml['rag_mode'] ?? 'hybrid_neural_rrf'}): $ragChunks Vectors',
-                    color: PharmaLeadColors.infoSky,
+                    color: p.infoSky,
                   ),
                   FilledButton.icon(
                     onPressed: _retraining ? null : _handleRetrain,
@@ -131,9 +130,9 @@ class _ModelGovernanceViewState extends ConsumerState<ModelGovernanceView> {
                 const SizedBox(height: 10),
                 Text(
                   _retrainMessage!,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
-                    color: PharmaLeadColors.clinicalTealBright,
+                    color: p.clinicalTealBright,
                   ),
                 ),
               ],
@@ -151,12 +150,10 @@ class _ModelGovernanceViewState extends ConsumerState<ModelGovernanceView> {
               SectionHeader(
                 icon: Icons.monitor_heart_outlined,
                 title: 'PSI DRIFT GAUGE & RLHF FEEDBACK',
-                accentColor: PharmaLeadColors.warmWarning,
+                accentColor: p.warmWarning,
                 trailing: StatusBadge(
                   label: 'PSI: ${psi.toStringAsFixed(4)} (${drift['drift_status'] ?? 'Normal'})',
-                  color: psi >= 0.25
-                      ? PharmaLeadColors.hotCritical
-                      : PharmaLeadColors.clinicalTealBright,
+                  color: psi >= 0.25 ? p.hotCritical : p.clinicalTealBright,
                 ),
               ),
               const SizedBox(height: 12),
@@ -165,10 +162,8 @@ class _ModelGovernanceViewState extends ConsumerState<ModelGovernanceView> {
                 child: LinearProgressIndicator(
                   value: (psi / 0.35).clamp(0.0, 1.0),
                   minHeight: 10,
-                  backgroundColor: PharmaLeadColors.inputFill,
-                  color: psi >= 0.25
-                      ? PharmaLeadColors.hotCritical
-                      : PharmaLeadColors.clinicalTealBright,
+                  backgroundColor: p.inputFill,
+                  color: psi >= 0.25 ? p.hotCritical : p.clinicalTealBright,
                 ),
               ),
               const SizedBox(height: 10),
@@ -177,7 +172,8 @@ class _ModelGovernanceViewState extends ConsumerState<ModelGovernanceView> {
                 style: PharmaLeadTheme.numericStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w500,
-                  color: PharmaLeadColors.textSecondary,
+                  color: p.textSecondary,
+                  context: context,
                 ),
               ),
             ],
@@ -188,22 +184,22 @@ class _ModelGovernanceViewState extends ConsumerState<ModelGovernanceView> {
 
         // Cross-Platform Dropzone CSV Importer + Reconciliation Drawer
         GlassCard(
-          borderColor: PharmaLeadColors.clinicalTeal.withValues(alpha: 0.6),
+          borderColor: p.clinicalTeal.withValues(alpha: 0.6),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const SectionHeader(
+              SectionHeader(
                 icon: Icons.upload_file_outlined,
                 title: 'Bulk CSV Lead Importer',
                 subtitle: 'Upload spreadsheets of doctor or pharmacy leads to score and assign them automatically.',
-                accentColor: PharmaLeadColors.clinicalTealBright,
+                accentColor: p.clinicalTealBright,
               ),
               const SizedBox(height: 8),
               Text(
                 notifier.supportsDirectoryWatch
                     ? 'Watching local folder: ${state.dropzoneDirPath}'
                     : 'Mode: Cross-platform File Picker (Select CSV files)',
-                style: const TextStyle(fontSize: 12, color: PharmaLeadColors.textSecondary),
+                style: TextStyle(fontSize: 12, color: p.textSecondary),
               ),
               const SizedBox(height: 12),
               FilledButton.icon(
@@ -214,22 +210,23 @@ class _ModelGovernanceViewState extends ConsumerState<ModelGovernanceView> {
 
               if (state.dropzoneLogs.isNotEmpty) ...[
                 const SizedBox(height: 14),
-                const Text(
+                Text(
                   'Processed Files',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: p.textPrimary),
                 ),
                 const SizedBox(height: 6),
                 ...state.dropzoneLogs.map(
                   (log) => ListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
-                    title: Text(log.fileName),
+                    title: Text(log.fileName, style: TextStyle(color: p.textPrimary)),
                     subtitle: Text(
                       'Clean: ${log.cleanCount} · Malformed: ${log.malformedCount} · ${log.status}',
                       style: PharmaLeadTheme.numericStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w500,
-                        color: PharmaLeadColors.textSecondary,
+                        color: p.textSecondary,
+                        context: context,
                       ),
                     ),
                   ),
@@ -238,12 +235,12 @@ class _ModelGovernanceViewState extends ConsumerState<ModelGovernanceView> {
 
               if (state.malformedCsvRows.isNotEmpty) ...[
                 const SizedBox(height: 12),
-                const Text(
+                Text(
                   'Reconciliation Drawer (Malformed Rows)',
                   style: TextStyle(
                     fontWeight: FontWeight.w700,
                     fontSize: 12,
-                    color: PharmaLeadColors.hotCritical,
+                    color: p.hotCritical,
                   ),
                 ),
                 const SizedBox(height: 6),
@@ -252,15 +249,15 @@ class _ModelGovernanceViewState extends ConsumerState<ModelGovernanceView> {
                     margin: const EdgeInsets.only(bottom: 6),
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: PharmaLeadColors.hotCritical.withValues(alpha: 0.14),
+                      color: p.hotCritical.withValues(alpha: 0.14),
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(
-                        color: PharmaLeadColors.hotCritical.withValues(alpha: 0.45),
+                        color: p.hotCritical.withValues(alpha: 0.45),
                       ),
                     ),
                     child: Text(
                       '${m.fileName} Row #${m.rowNumber}: ${m.errors.join('; ')}',
-                      style: const TextStyle(fontSize: 11, color: PharmaLeadColors.hotCritical),
+                      style: TextStyle(fontSize: 11, color: p.hotCritical),
                     ),
                   ),
                 ),
@@ -272,14 +269,14 @@ class _ModelGovernanceViewState extends ConsumerState<ModelGovernanceView> {
     );
   }
 
-  Widget _metricCard(String label, dynamic val) {
+  Widget _metricCard(PharmaLeadPalette p, String label, dynamic val) {
     final numVal = (val as num?)?.toDouble() ?? 0.0;
     return SizedBox(
       width: 175,
       child: AnimatedStatTile(
         label: label,
         value: numVal.toStringAsFixed(4),
-        accentColor: PharmaLeadColors.clinicalTealBright,
+        accentColor: p.clinicalTealBright,
         icon: Icons.analytics_outlined,
       ),
     );

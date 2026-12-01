@@ -304,16 +304,16 @@ class _AiDiscoveryViewState extends ConsumerState<AiDiscoveryView> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final online = _agentStatus?['online'] == true;
     final engine = (_agentStatus?['llm_provider'] ?? 'offline').toString();
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(PharmaLeadSpacing.lg),
       children: [
         // Live Agent Status Bar
         GlassCard(
-          borderColor: (online ? PharmaLeadColors.compliantGreen : PharmaLeadColors.warmWarning)
-              .withValues(alpha: 0.5),
+          borderColor: (online ? p.compliantGreen : p.warmWarning).withValues(alpha: 0.5),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -322,7 +322,7 @@ class _AiDiscoveryViewState extends ConsumerState<AiDiscoveryView> {
                 title: 'AI Lead Discovery & Website Analyzer',
                 subtitle:
                     'Runs the 6-agent PharmaLead AI Cloud cascade via your backend, reconciles against active sales reps, and stores enriched leads in your workspace.',
-                accentColor: PharmaLeadColors.clinicalTealBright,
+                accentColor: p.clinicalTealBright,
                 trailing: OutlinedButton.icon(
                   onPressed: _checkingStatus ? null : _loadAgentStatus,
                   icon: const Icon(Icons.refresh, size: 16),
@@ -341,9 +341,7 @@ class _AiDiscoveryViewState extends ConsumerState<AiDiscoveryView> {
                       value: online ? 'LIVE' : 'OFFLINE',
                       subtitle: online ? 'Cloud Pipeline Ready' : 'Warm-up / Offline',
                       icon: online ? Icons.check_circle_outline : Icons.cloud_off,
-                      accentColor: online
-                          ? PharmaLeadColors.compliantGreen
-                          : PharmaLeadColors.hotCritical,
+                      accentColor: online ? p.compliantGreen : p.hotCritical,
                     ),
                   ),
                   SizedBox(
@@ -353,8 +351,7 @@ class _AiDiscoveryViewState extends ConsumerState<AiDiscoveryView> {
                       value: engine.toUpperCase(),
                       subtitle: online ? 'Connected' : 'Click Refresh Status',
                       icon: Icons.memory_outlined,
-                      accentColor:
-                          online ? PharmaLeadColors.infoSky : PharmaLeadColors.coldMuted,
+                      accentColor: online ? p.infoSky : p.coldMuted,
                     ),
                   ),
                   SizedBox(
@@ -364,7 +361,7 @@ class _AiDiscoveryViewState extends ConsumerState<AiDiscoveryView> {
                       value: '${_discoveredLeads.length}',
                       subtitle: 'Synced to DualStore & RAG',
                       icon: Icons.hub_outlined,
-                      accentColor: PharmaLeadColors.clinicalTealBright,
+                      accentColor: p.clinicalTealBright,
                     ),
                   ),
                 ],
@@ -396,12 +393,12 @@ class _AiDiscoveryViewState extends ConsumerState<AiDiscoveryView> {
         ),
         const SizedBox(height: 14),
 
-        if (_activeTab == 0) _buildDiscoveryPane() else _buildScraperPane(),
+        if (_activeTab == 0) _buildDiscoveryPane(p) else _buildScraperPane(p),
 
         if (_running) ...[
           const SizedBox(height: 14),
           GlassCard(
-            borderColor: PharmaLeadColors.infoSky.withValues(alpha: 0.6),
+            borderColor: p.infoSky.withValues(alpha: 0.6),
             child: const Row(
               children: [
                 SizedBox(
@@ -423,64 +420,30 @@ class _AiDiscoveryViewState extends ConsumerState<AiDiscoveryView> {
 
         if (_degradedMode) ...[
           const SizedBox(height: 14),
-          GlassCard(
-            borderColor: PharmaLeadColors.warmWarning,
-            child: Row(
-              children: [
-                const Icon(Icons.warning_amber_rounded, color: PharmaLeadColors.warmWarning),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Degraded Mode Notice: ${_statusMessage?.isNotEmpty == true ? _statusMessage : "External discovery returned partial/fallback metadata due to upstream search or LLM limits."}',
-                    style: const TextStyle(color: PharmaLeadColors.warmWarning, fontSize: 12),
-                  ),
-                ),
-              ],
-            ),
+          AppBanner(
+            message:
+                'Degraded Mode Notice: ${_statusMessage?.isNotEmpty == true ? _statusMessage : "External discovery returned partial/fallback metadata due to upstream search or LLM limits."}',
+            color: p.warmWarning,
+            icon: Icons.warning_amber_rounded,
           ),
         ],
 
         if (_errorBanner != null) ...[
           const SizedBox(height: 14),
-          GlassCard(
-            borderColor: (_errorBannerIsCritical
-                    ? PharmaLeadColors.hotCritical
-                    : PharmaLeadColors.warmWarning)
-                .withValues(alpha: 0.7),
-            child: Row(
-              children: [
-                Icon(
-                  _errorBannerIsCritical
-                      ? Icons.error_outline
-                      : Icons.warning_amber_outlined,
-                  color: _errorBannerIsCritical
-                      ? PharmaLeadColors.hotCritical
-                      : PharmaLeadColors.warmWarning,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    _errorBanner!,
-                    style: TextStyle(
-                      color: _errorBannerIsCritical
-                          ? PharmaLeadColors.hotCritical
-                          : PharmaLeadColors.warmWarning,
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+          AppBanner(
+            message: _errorBanner!,
+            color: _errorBannerIsCritical ? p.hotCritical : p.warmWarning,
+            icon: _errorBannerIsCritical ? Icons.error_outline : Icons.warning_amber_outlined,
           ),
         ],
 
         if (_hasRun && !_running && _errorBanner == null && _discoveredLeads.isEmpty) ...[
           const SizedBox(height: 14),
-          const GlassCard(
-            child: Text(
-              'No new leads matched that search/crawl query. Try broadening the keywords, location, or target URL.',
-              style: TextStyle(color: PharmaLeadColors.textSecondary, fontSize: 13),
-            ),
+          const EmptyStateCard(
+            icon: Icons.search_off_outlined,
+            title: 'No matching leads discovered',
+            subtitle:
+                'No new leads matched that search/crawl query. Try broadening the keywords, location, or target URL.',
           ),
         ],
 
@@ -490,25 +453,25 @@ class _AiDiscoveryViewState extends ConsumerState<AiDiscoveryView> {
             icon: Icons.hub_outlined,
             title: 'Discovered 6-Agent Intelligence Cards (${_discoveredLeads.length})',
             subtitle: 'Expand any card to inspect Agents 1–6 insights saved into your workspace.',
-            accentColor: PharmaLeadColors.clinicalTealBright,
+            accentColor: p.clinicalTealBright,
           ),
           const SizedBox(height: 10),
-          ..._discoveredLeads.map(_buildExpandableLeadCard),
+          ..._discoveredLeads.map((lead) => _buildExpandableLeadCard(p, lead)),
         ],
       ],
     );
   }
 
-  Widget _buildDiscoveryPane() {
+  Widget _buildDiscoveryPane(PharmaLeadPalette p) {
     return GlassCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SectionHeader(
+          SectionHeader(
             icon: Icons.auto_awesome_outlined,
             title: 'Pane A · Autonomous AI Lead Discovery',
             subtitle: 'Search target pharma & healthcare entities via the 6-agent web pipeline.',
-            accentColor: PharmaLeadColors.clinicalTealBright,
+            accentColor: p.clinicalTealBright,
           ),
           const SizedBox(height: 14),
           Wrap(
@@ -624,16 +587,16 @@ class _AiDiscoveryViewState extends ConsumerState<AiDiscoveryView> {
     );
   }
 
-  Widget _buildScraperPane() {
+  Widget _buildScraperPane(PharmaLeadPalette p) {
     return GlassCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SectionHeader(
+          SectionHeader(
             icon: Icons.public_outlined,
             title: 'Pane B · Manual Website Scraper',
             subtitle: 'Crawl a specific hospital, clinic, or pharmacy URL directly.',
-            accentColor: PharmaLeadColors.infoSky,
+            accentColor: p.infoSky,
           ),
           const SizedBox(height: 14),
           Row(
@@ -667,9 +630,9 @@ class _AiDiscoveryViewState extends ConsumerState<AiDiscoveryView> {
             ],
           ),
           const SizedBox(height: 12),
-          const Text(
+          Text(
             'Focus Areas',
-            style: TextStyle(fontSize: 11, color: PharmaLeadColors.textSecondary),
+            style: TextStyle(fontSize: 11, color: p.textSecondary),
           ),
           const SizedBox(height: 6),
           Wrap(
@@ -718,7 +681,7 @@ class _AiDiscoveryViewState extends ConsumerState<AiDiscoveryView> {
     );
   }
 
-  Widget _buildExpandableLeadCard(Map<String, dynamic> lead) {
+  Widget _buildExpandableLeadCard(PharmaLeadPalette p, Map<String, dynamic> lead) {
     final orgName = lead['organization_name']?.toString() ?? lead['full_name']?.toString() ?? 'Lead';
     final track = lead['track_type']?.toString() ?? 'Rx';
     final priority = lead['priority']?.toString() ?? 'Warm';
@@ -739,7 +702,10 @@ class _AiDiscoveryViewState extends ConsumerState<AiDiscoveryView> {
               StatusBadge(label: track),
               const SizedBox(width: 8),
               Expanded(
-                child: Text(orgName, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                child: Text(
+                  orgName,
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: p.textPrimary),
+                ),
               ),
               StatusBadge(label: '$priority · ${mlScore.toStringAsFixed(0)}'),
             ],
@@ -748,7 +714,7 @@ class _AiDiscoveryViewState extends ConsumerState<AiDiscoveryView> {
             padding: const EdgeInsets.only(top: 4),
             child: Text(
               '${lead['city_zone'] ?? ''} · Assigned Rep: $repName',
-              style: const TextStyle(fontSize: 11, color: PharmaLeadColors.textSecondary),
+              style: TextStyle(fontSize: 11, color: p.textSecondary),
             ),
           ),
           children: [AgentIntelligenceSections(leadJson: lead)],

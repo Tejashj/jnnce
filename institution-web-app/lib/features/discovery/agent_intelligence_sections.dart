@@ -20,19 +20,20 @@ class AgentIntelligenceSections extends StatelessWidget {
     return const [];
   }
 
-  static Color _lossRiskColor(String risk) {
+  static Color _lossRiskColor(PharmaLeadPalette p, String risk) {
     switch (risk.toLowerCase()) {
       case 'high':
-        return PharmaLeadColors.hotCritical;
+        return p.hotCritical;
       case 'medium':
-        return PharmaLeadColors.warmWarning;
+        return p.warmWarning;
       default:
-        return PharmaLeadColors.compliantGreen;
+        return p.compliantGreen;
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final enrichment = (leadJson['enrichment_json'] as Map?) != null
         ? Map<String, dynamic>.from(leadJson['enrichment_json'] as Map)
         : const <String, dynamic>{};
@@ -106,29 +107,29 @@ class AgentIntelligenceSections extends StatelessWidget {
         // Agent 1 & 2: Profile & Classification
         GlassCard(
           padding: const EdgeInsets.all(12),
-          borderColor: PharmaLeadColors.clinicalTeal.withValues(alpha: 0.4),
+          borderColor: p.clinicalTeal.withValues(alpha: 0.4),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: Text(
                       'AGENT 1 & 2 · PROFILE & CLASSIFICATION',
                       style: TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w800,
-                        color: PharmaLeadColors.clinicalTealBright,
+                        color: p.clinicalTealBright,
                       ),
                     ),
                   ),
-                  StatusBadge(label: entityType, color: PharmaLeadColors.infoSky),
+                  StatusBadge(label: entityType, color: p.infoSky),
                   if (completeness != null) ...[
                     const SizedBox(width: 6),
                     StatusBadge(
                       label:
                           '${(completeness <= 1.0 ? completeness * 100 : completeness).toStringAsFixed(0)}% Complete',
-                      color: PharmaLeadColors.clinicalTealBright,
+                      color: p.clinicalTealBright,
                     ),
                   ],
                   if (classConf != null) ...[
@@ -140,20 +141,20 @@ class AgentIntelligenceSections extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 8),
-              Text(orgName, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+              Text(orgName, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: p.textPrimary)),
               const SizedBox(height: 4),
               Wrap(
                 spacing: 14,
                 runSpacing: 4,
                 children: [
                   SelectableText('Website: $website',
-                      style: const TextStyle(fontSize: 11, color: PharmaLeadColors.infoSky)),
+                      style: TextStyle(fontSize: 11, color: p.infoSky)),
                   Text('Contact: $contactPerson ($designation)',
-                      style: const TextStyle(fontSize: 11, color: PharmaLeadColors.textSecondary)),
+                      style: TextStyle(fontSize: 11, color: p.textSecondary)),
                   Text('Email: $email',
-                      style: const TextStyle(fontSize: 11, color: PharmaLeadColors.textSecondary)),
+                      style: TextStyle(fontSize: 11, color: p.textSecondary)),
                   Text('Phone: $phone',
-                      style: const TextStyle(fontSize: 11, color: PharmaLeadColors.textSecondary)),
+                      style: TextStyle(fontSize: 11, color: p.textSecondary)),
                 ],
               ),
               if (services.isNotEmpty || departments.isNotEmpty) ...[
@@ -163,7 +164,7 @@ class AgentIntelligenceSections extends StatelessWidget {
                   runSpacing: 6,
                   children: [
                     ...departments.take(5).map((d) => StatusBadge(label: d)),
-                    ...services.take(5).map((s) => StatusBadge(label: s, color: PharmaLeadColors.clinicalTealBright)),
+                    ...services.take(5).map((s) => StatusBadge(label: s, color: p.clinicalTealBright)),
                   ],
                 ),
               ],
@@ -171,7 +172,7 @@ class AgentIntelligenceSections extends StatelessWidget {
                 const SizedBox(height: 6),
                 Text(
                   'Evidence: ${classEvidence.join(' · ')}',
-                  style: const TextStyle(fontSize: 11, color: PharmaLeadColors.textSecondary),
+                  style: TextStyle(fontSize: 11, color: p.textSecondary),
                 ),
               ],
             ],
@@ -187,13 +188,13 @@ class AgentIntelligenceSections extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: Text(
                       'AGENT 3 · POTENTIAL & NETWORK INTELLIGENCE',
                       style: TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w800,
-                        color: PharmaLeadColors.warmWarning,
+                        color: p.warmWarning,
                       ),
                     ),
                   ),
@@ -207,15 +208,15 @@ class AgentIntelligenceSections extends StatelessWidget {
                 children: [
                   StatusBadge(
                     label: 'Overall ${overallPot?.toStringAsFixed(0) ?? '--'}/100',
-                    color: PharmaLeadColors.clinicalTealBright,
+                    color: p.clinicalTealBright,
                   ),
                   StatusBadge(
                     label: 'Direct ${directScore?.toStringAsFixed(0) ?? '--'}',
-                    color: PharmaLeadColors.infoSky,
+                    color: p.infoSky,
                   ),
                   StatusBadge(
                     label: 'Network ${networkScore?.toStringAsFixed(0) ?? '--'}',
-                    color: PharmaLeadColors.warmWarning,
+                    color: p.warmWarning,
                   ),
                 ],
               ),
@@ -231,11 +232,11 @@ class AgentIntelligenceSections extends StatelessWidget {
                     return Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                       decoration: BoxDecoration(
-                        color: PharmaLeadColors.inputFill,
+                        color: p.inputFill,
                         borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: PharmaLeadColors.hairlineBorder),
+                        border: Border.all(color: p.hairlineBorder),
                       ),
-                      child: Text(label, style: const TextStyle(fontSize: 11)),
+                      child: Text(label, style: TextStyle(fontSize: 11, color: p.textPrimary)),
                     );
                   }).toList(),
                 ),
@@ -244,14 +245,14 @@ class AgentIntelligenceSections extends StatelessWidget {
                 const SizedBox(height: 6),
                 Text(
                   'Opportunities: ${identifiedOpps.join(' · ')}',
-                  style: const TextStyle(fontSize: 11, color: PharmaLeadColors.textPrimary),
+                  style: TextStyle(fontSize: 11, color: p.textPrimary),
                 ),
               ],
               if (recApproach.isNotEmpty) ...[
                 const SizedBox(height: 4),
                 Text(
                   'Recommended Approach: $recApproach',
-                  style: const TextStyle(fontSize: 11, color: PharmaLeadColors.textSecondary),
+                  style: TextStyle(fontSize: 11, color: p.textSecondary),
                 ),
               ],
             ],
@@ -267,33 +268,37 @@ class AgentIntelligenceSections extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: Text(
                       'AGENT 4 · SALES REP ASSIGNMENT',
                       style: TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w800,
-                        color: PharmaLeadColors.infoSky,
+                        color: p.infoSky,
                       ),
                     ),
                   ),
                   if (matchScore != null)
                     StatusBadge(
                       label: 'Match ${matchScore.toStringAsFixed(0)}%',
-                      color: PharmaLeadColors.compliantGreen,
+                      color: p.compliantGreen,
                     ),
                 ],
               ),
               const SizedBox(height: 6),
               Text(
                 'Assigned Rep: $assignedRep · Workload: $workload',
-                style: PharmaLeadTheme.numericStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                style: PharmaLeadTheme.numericStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  context: context,
+                ),
               ),
               if (alignReasons.isNotEmpty) ...[
                 const SizedBox(height: 4),
                 Text(
                   alignReasons.join(' · '),
-                  style: const TextStyle(fontSize: 11, color: PharmaLeadColors.textSecondary),
+                  style: TextStyle(fontSize: 11, color: p.textSecondary),
                 ),
               ],
             ],
@@ -304,41 +309,42 @@ class AgentIntelligenceSections extends StatelessWidget {
         // Agent 5: Next Best Action
         GlassCard(
           padding: const EdgeInsets.all(12),
-          borderColor: PharmaLeadColors.signalOrange.withValues(alpha: 0.45),
+          borderColor: p.signalOrange.withValues(alpha: 0.45),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: Text(
                       'AGENT 5 · NEXT BEST ACTION',
                       style: TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w800,
-                        color: PharmaLeadColors.signalOrange,
+                        color: p.signalOrange,
                       ),
                     ),
                   ),
-                  StatusBadge(label: actionType, color: PharmaLeadColors.signalOrange),
+                  StatusBadge(label: actionType, color: p.signalOrange),
                   const SizedBox(width: 6),
                   StatusBadge(label: '$urgency · $timing'),
                 ],
               ),
               if (actionGoal.isNotEmpty) ...[
                 const SizedBox(height: 6),
-                Text('Goal: $actionGoal', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                Text('Goal: $actionGoal',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.textPrimary)),
               ],
               if (talkingPoint.isNotEmpty) ...[
                 const SizedBox(height: 4),
                 Text('Talking Point: "$talkingPoint"',
-                    style: const TextStyle(fontSize: 12, color: PharmaLeadColors.textPrimary)),
+                    style: TextStyle(fontSize: 12, color: p.textPrimary)),
               ],
               if (researchTasks.isNotEmpty) ...[
                 const SizedBox(height: 6),
                 Text(
                   'Research Tasks: ${researchTasks.join(' · ')}',
-                  style: const TextStyle(fontSize: 11, color: PharmaLeadColors.textSecondary),
+                  style: TextStyle(fontSize: 11, color: p.textSecondary),
                 ),
               ],
             ],
@@ -349,41 +355,41 @@ class AgentIntelligenceSections extends StatelessWidget {
         // Agent 6: Opportunity Prediction
         GlassCard(
           padding: const EdgeInsets.all(12),
-          borderColor: _lossRiskColor(lossRisk).withValues(alpha: 0.45),
+          borderColor: _lossRiskColor(p, lossRisk).withValues(alpha: 0.45),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: Text(
                       'AGENT 6 · OPPORTUNITY PREDICTION',
                       style: TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w800,
-                        color: PharmaLeadColors.compliantGreen,
+                        color: p.compliantGreen,
                       ),
                     ),
                   ),
                   if (convScore != null) ...[
                     StatusBadge(
                       label: 'Conversion ${convScore.toStringAsFixed(0)}/100 ($convCat)',
-                      color: PharmaLeadColors.compliantGreen,
+                      color: p.compliantGreen,
                     ),
                     const SizedBox(width: 6),
                   ],
-                  StatusBadge(label: 'Loss Risk: $lossRisk', color: _lossRiskColor(lossRisk)),
+                  StatusBadge(label: 'Loss Risk: $lossRisk', color: _lossRiskColor(p, lossRisk)),
                 ],
               ),
               if (salesFocus.isNotEmpty) ...[
                 const SizedBox(height: 6),
                 Text('Sales Focus: $salesFocus',
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.textPrimary)),
               ],
               if (explanation.isNotEmpty) ...[
                 const SizedBox(height: 4),
                 Text(explanation,
-                    style: const TextStyle(fontSize: 11, color: PharmaLeadColors.textSecondary)),
+                    style: TextStyle(fontSize: 11, color: p.textSecondary)),
               ],
               if (posFactors.isNotEmpty || riskFactors.isNotEmpty) ...[
                 const SizedBox(height: 6),
@@ -391,8 +397,8 @@ class AgentIntelligenceSections extends StatelessWidget {
                   spacing: 6,
                   runSpacing: 6,
                   children: [
-                    ...posFactors.map((f) => StatusBadge(label: '+ $f', color: PharmaLeadColors.compliantGreen)),
-                    ...riskFactors.map((f) => StatusBadge(label: '! $f', color: PharmaLeadColors.hotCritical)),
+                    ...posFactors.map((f) => StatusBadge(label: '+ $f', color: p.compliantGreen)),
+                    ...riskFactors.map((f) => StatusBadge(label: '! $f', color: p.hotCritical)),
                   ],
                 ),
               ],

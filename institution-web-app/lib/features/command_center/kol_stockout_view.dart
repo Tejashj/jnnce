@@ -55,24 +55,25 @@ class _KolStockoutViewState extends ConsumerState<KolStockoutView> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final state = ref.watch(institutionAppProvider);
     final nodes = ((state.kolGraph['nodes'] as List?) ?? []).take(18).toList();
     final edges = (state.kolGraph['edges'] as List?) ?? [];
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(PharmaLeadSpacing.lg),
       children: [
         // 2 km Pharmacy Stockout Radar Simulator
         GlassCard(
-          borderColor: PharmaLeadColors.hotCritical.withValues(alpha: 0.6),
+          borderColor: p.hotCritical.withValues(alpha: 0.6),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const SectionHeader(
+              SectionHeader(
                 icon: Icons.radar,
                 title: 'Nearby Pharmacy Shortage Alerts (2 km)',
                 subtitle: 'Report out-of-stock pharmacies to alert nearby field reps immediately.',
-                accentColor: PharmaLeadColors.hotCritical,
+                accentColor: p.hotCritical,
               ),
               const SizedBox(height: 12),
               Wrap(
@@ -114,7 +115,7 @@ class _KolStockoutViewState extends ConsumerState<KolStockoutView> {
                   ),
                   FilledButton.icon(
                     style: FilledButton.styleFrom(
-                      backgroundColor: PharmaLeadColors.hotCritical,
+                      backgroundColor: p.hotCritical,
                       foregroundColor: Colors.white,
                     ),
                     onPressed: _triggerStockout,
@@ -127,7 +128,7 @@ class _KolStockoutViewState extends ConsumerState<KolStockoutView> {
                 const SizedBox(height: 10),
                 Text(
                   _radarMessage!,
-                  style: const TextStyle(color: PharmaLeadColors.clinicalTealBright),
+                  style: TextStyle(color: p.clinicalTealBright),
                 ),
               ],
             ],
@@ -144,13 +145,13 @@ class _KolStockoutViewState extends ConsumerState<KolStockoutView> {
               SectionHeader(
                 icon: Icons.hub_outlined,
                 title: 'HOSPITAL KOL DOMINO INFLUENCE GRAPH (${nodes.length} nodes · ${edges.length} edges)',
-                accentColor: PharmaLeadColors.clinicalTealBright,
+                accentColor: p.clinicalTealBright,
               ),
               const SizedBox(height: 12),
               if (nodes.isEmpty)
-                const Text(
+                Text(
                   'No KOL network nodes yet. Ingest Rx hospital leads to build the influence graph.',
-                  style: TextStyle(color: PharmaLeadColors.textSecondary),
+                  style: TextStyle(color: p.textSecondary),
                 )
               else
                 Wrap(
@@ -164,13 +165,11 @@ class _KolStockoutViewState extends ConsumerState<KolStockoutView> {
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
                         color: isHead
-                            ? PharmaLeadColors.clinicalTeal.withValues(alpha: 0.12)
-                            : PharmaLeadColors.inputFill,
+                            ? p.clinicalTeal.withValues(alpha: 0.12)
+                            : p.inputFill,
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
-                          color: isHead
-                              ? PharmaLeadColors.clinicalTeal
-                              : PharmaLeadColors.hairlineBorder,
+                          color: isHead ? p.clinicalTeal : p.hairlineBorder,
                         ),
                       ),
                       child: Column(
@@ -181,16 +180,15 @@ class _KolStockoutViewState extends ConsumerState<KolStockoutView> {
                             children: [
                               StatusBadge(
                                 label: isHead ? 'KOL Dept Head' : 'Specialist',
-                                color: isHead
-                                    ? PharmaLeadColors.warmWarning
-                                    : PharmaLeadColors.infoSky,
+                                color: isHead ? p.warmWarning : p.infoSky,
                               ),
                               Text(
                                 '${((n['kol_influence_score'] as num?) ?? 0).toStringAsFixed(0)}x',
                                 style: PharmaLeadTheme.numericStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w800,
-                                  color: PharmaLeadColors.clinicalTealBright,
+                                  color: p.clinicalTealBright,
+                                  context: context,
                                 ),
                               ),
                             ],
@@ -198,13 +196,17 @@ class _KolStockoutViewState extends ConsumerState<KolStockoutView> {
                           const SizedBox(height: 8),
                           Text(
                             n['label']?.toString() ?? '',
-                            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                              color: p.textPrimary,
+                            ),
                           ),
                           Text(
                             '${n['hospital']} · ${n['specialty']}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11,
-                              color: PharmaLeadColors.textSecondary,
+                              color: p.textSecondary,
                             ),
                           ),
                         ],
