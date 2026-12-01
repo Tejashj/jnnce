@@ -118,7 +118,7 @@ class ClinicalSafetyIntentNet(nn.Module):
             nn.SiLU(),
             nn.Linear(32, num_labels),
         )
-        # Anchor lexical signal dimensions deterministically while preserving neural blending
+
         with torch.no_grad():
             self.proj[0].weight[:, :num_buckets].normal_(0.0, 0.03)
             self.proj[0].weight[:, num_buckets:].zero_()

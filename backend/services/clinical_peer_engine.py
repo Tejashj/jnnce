@@ -183,7 +183,7 @@ def recommend_for_junior_doctor(
     """
     age_group = patient_age_group if patient_age_group in AGE_GROUPS else "adult_18_64"
     cases = store._select_rows("clinical_case_prescriptions", {"org_id": org_id})
-    # Prioritize Senior KOL & Consultant precedent cases
+
     peer_cases = [c for c in cases if c.get("doctor_seniority") in ("Senior_KOL", "Consultant")] or cases
 
     rx_leads = store._select_rows("leads", {"org_id": org_id, "track_type": "Rx"})
@@ -472,7 +472,7 @@ def check_drug_interactions(
 
     alerts: list[dict[str, Any]] = []
 
-    # 1. Per-medicine Age / Pregnancy & Organ Comorbidity Safety
+
     for item in resolved_items:
         comp_lower = f"{item['name']} {item['composition']}".lower()
         prod_rec = item["product_record"]
@@ -527,7 +527,7 @@ def check_drug_interactions(
                     }
                 )
 
-    # 2. Pairwise DDI & Duplicate Ingredient Graph
+
     seen_pairs: set[tuple[str, str, str]] = set()
     for i in range(len(resolved_items)):
         for j in range(i + 1, len(resolved_items)):

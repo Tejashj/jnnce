@@ -321,7 +321,7 @@ class _DoctorDrugSafetyViewState extends ConsumerState<DoctorDrugSafetyView> {
           ),
           const SizedBox(height: 16),
 
-          // Multi-Drug Interaction Checker
+
           GlassCard(
             borderColor: ddCritical
                 ? PharmaLeadColors.hotCritical.withValues(alpha: 0.65)
@@ -345,7 +345,7 @@ class _DoctorDrugSafetyViewState extends ConsumerState<DoctorDrugSafetyView> {
                     : (matchingMeds.length > 1 ? matchingMeds[1] : medAValue);
                 final medCValue = (_medC != null && matchingMeds.contains(_medC)) ? _medC : '';
 
-                // Keep state defaults aligned so Check works in 2 clicks.
+
                 _medA ??= medAValue;
                 _medB ??= medBValue;
 

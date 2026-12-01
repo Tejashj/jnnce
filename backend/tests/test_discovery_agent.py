@@ -42,7 +42,7 @@ class TestDiscoveryAgent(unittest.TestCase):
     def test_discover_rx_enforces_provenance_triggers_and_suppression(self) -> None:
         agent = discovery_agent.LeadDiscoveryAgent()
 
-        # Without live results, agent must return zero synthetic leads and skip push
+
         empty_res = agent.discover(
             city="Bengaluru",
             specialty="Oncology",
@@ -102,7 +102,7 @@ class TestDiscoveryAgent(unittest.TestCase):
         self.assertTrue(lead["trigger_signal"])
         self.assertEqual(lead["track_type"], "Rx")
 
-        # Verify normalized JSON posts cleanly into FastAPI /api/leads/ingest-batch
+
         resp = self.client.post("/api/leads/ingest-batch", json={"leads": result["leads"]})
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json()["processed"], len(result["leads"]))

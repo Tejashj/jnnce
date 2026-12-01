@@ -60,7 +60,7 @@ def seed_database(store: DualStore | None = None, lead_limit: int = 80) -> dict[
         }
     )
 
-    # 1. Seed 20 reps (preserve active_lead_count if rep already exists)
+
     reps_data = json.loads((ML_DIR / "seed_reps.json").read_text(encoding="utf-8"))
     seeded_reps = []
     for rep in reps_data:
@@ -72,7 +72,7 @@ def seed_database(store: DualStore | None = None, lead_limit: int = 80) -> dict[
             rep_payload["active_lead_count"] = existing_rep["active_lead_count"]
         seeded_reps.append(store.upsert_sales_rep(rep_payload))
 
-    # 2. Seed 15 products with composition & age-group suitability matrices
+
     seeded_products = []
     for prod in SEED_PRODUCTS:
         pid = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"pharmalead-sku-{prod['sku_code']}"))
@@ -101,7 +101,7 @@ def seed_database(store: DualStore | None = None, lead_limit: int = 80) -> dict[
     rx_products = [p for p in seeded_products if p["track_type"] == "Rx" and not p["is_controlled_sedative"]]
     otc_products = [p for p in seeded_products if p["track_type"] == "OTC"]
 
-    # 3. Seed 80 leads + deterministic opportunities
+
     df = pd.read_csv(ML_DIR / "pharma_leads_training.csv").head(lead_limit)
     seeded_leads = []
     stages = ["Discovery_Meeting", "Sample_Or_Scheme_Eval", "Negotiation", "Closed_Won"]
@@ -166,7 +166,7 @@ def seed_database(store: DualStore | None = None, lead_limit: int = 80) -> dict[
         )
         seeded_leads.append(saved_lead)
 
-    # 4. Idempotent sample/scheme ledger & compliance logs
+
     for idx in range(min(5, len(seeded_leads))):
         lead = seeded_leads[idx]
         rep_id = seeded_reps[idx % len(seeded_reps)]["id"]
@@ -218,7 +218,7 @@ def seed_database(store: DualStore | None = None, lead_limit: int = 80) -> dict[
             org_id=DEFAULT_ORG_ID,
         )
 
-    # 5. Idempotent Medicine Batch Stock & Shelf-Life Ledger
+
     today = datetime.now(timezone.utc).date()
     seed_batches = [
         {
@@ -277,7 +277,7 @@ def seed_database(store: DualStore | None = None, lead_limit: int = 80) -> dict[
         if store._get_by_id("medicine_batches", bid) is None:
             create_medicine_batch(store, DEFAULT_ORG_ID, DEFAULT_TENANT_ID, {"batch_id": bid, **b})
 
-    # 6. Idempotent Senior KOL -> Junior Peculiar Clinical Cases
+
     seed_cases = [
         {
             "case_id": str(uuid.uuid5(uuid.NAMESPACE_DNS, "pharmalead-case-cardio-01")),

@@ -55,7 +55,7 @@ def forecast_batch_depletion(
     stock_norm = min(1.0, qty / 500.0)
     burn_norm = min(1.0, burn / 25.0)
 
-    # 7-day rolling normalized sequence with modest recency drift weighting
+
     steps = []
     for day_idx in range(7):
         recency_factor = 0.92 + 0.025 * day_idx
@@ -74,10 +74,10 @@ def forecast_batch_depletion(
         gru_predicted_stockout_days = round(qty / effective_burn, 1)
 
         if days_until_expiry <= 0:
-            # Expired batch is quarantined: replace current full cover safely
+
             reorder_units = int(round(effective_burn * target_cover_days))
         elif days_until_expiry < 45:
-            # Avoid over-ordering soon-to-expire cold chain; bridge only safe demand window
+
             horizon = min(target_cover_days, 21.0)
             reorder_units = max(0, int(round(effective_burn * horizon - qty)))
         else:

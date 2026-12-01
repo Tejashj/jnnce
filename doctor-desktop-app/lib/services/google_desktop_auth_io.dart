@@ -56,7 +56,7 @@ Future<DesktopGoogleAuthResult?> signInWithGoogleDesktopLoopback({
         var displayName = data['displayName']?.toString();
         var uid = data['uid']?.toString().trim() ?? '';
 
-        // If caller forwarded a raw Google OAuth id_token, exchange via Identity Toolkit
+
         final googleIdToken = data['googleIdToken']?.toString().trim() ?? '';
         if (idToken.isEmpty && googleIdToken.isNotEmpty) {
           final exchanged = await _exchangeGoogleIdTokenViaIdentityToolkit(

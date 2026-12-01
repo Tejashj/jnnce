@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 
 import '../models/lead_model.dart';
+import 'cloud_demo_store.dart';
 
 const String defaultCloudBackendUrl = String.fromEnvironment(
   'API_BASE_URL',
@@ -73,10 +74,10 @@ class InstitutionApiClient {
           handler.next(options);
         },
         onError: (err, handler) {
-          // On network/CORS/cold-start failure for post-login workspace endpoints,
-          // return clean Cloud Sync fallback data so the UI never crashes with XMLHttpRequest onError.
+
+
           if (err.response == null && !err.requestOptions.path.startsWith('/api/auth/')) {
-            final fallbackData = _cloudSyncFallbackResponse(err.requestOptions.path, _orgId);
+            final fallbackData = CloudDemoStore.handleRequest(err.requestOptions.path, _orgId);
             if (fallbackData != null) {
               return handler.resolve(Response(
                 requestOptions: err.requestOptions,

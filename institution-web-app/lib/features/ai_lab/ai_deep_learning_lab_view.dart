@@ -221,6 +221,7 @@ class _AiDeepLearningLabViewState extends ConsumerState<AiDeepLearningLabView> {
                         DropdownMenuItem(value: 'opd_call_script', child: Text('60s OPD Call Script')),
                         DropdownMenuItem(value: 'multilingual_summary', child: Text('Multilingual Summary')),
                         DropdownMenuItem(value: 'patient_counseling_sheet', child: Text('Patient Counseling Sheet')),
+                        DropdownMenuItem(value: 'email_draft', child: Text('HCP / Hospital Email Draft')),
                       ],
                       onChanged: (v) { if (v != null) setState(() => _genaiMode = v); },
                     ),

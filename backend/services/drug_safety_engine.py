@@ -27,7 +27,7 @@ AGE_GROUPS = (
     "pregnancy",
 )
 
-# Banned FDCs / strictly unsafe formulations in India (CDSCO notifications)
+
 BANNED_OR_UNSAFE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (
         re.compile(r"\bnimesulide\b.*\bparacetamol\b|\bparacetamol\b.*\bnimesulide\b", re.I),
@@ -43,7 +43,7 @@ BANNED_OR_UNSAFE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     ),
 ]
 
-# Controlled Schedule X / H1 / narcotic-psychotropic sedatives
+
 CONTROLLED_SEDATIVE_MOLECULES = {
     "alprazolam",
     "diazepam",
@@ -56,7 +56,7 @@ CONTROLLED_SEDATIVE_MOLECULES = {
     "fentanyl",
 }
 
-# Rx-only / Schedule H / H1 therapeutic molecules
+
 RX_ONLY_MOLECULES = {
     *CONTROLLED_SEDATIVE_MOLECULES,
     "atorvastatin",
@@ -98,7 +98,7 @@ RX_ONLY_MOLECULES = {
     "acetylsalicylic",
 }
 
-# Molecule-level age-group risk matrix
+
 PEDIATRIC_CONTRAINDICATED = {
     "nimesulide": "CDSCO banned under 12 yrs: fulminant hepatic failure risk.",
     "aspirin": "Contraindicated under 12 yrs: Reye's syndrome risk in febrile illness.",
@@ -237,7 +237,7 @@ def evaluate_medicine_safety(
     clinical_notes: list[str] = []
     score = 92.0
 
-    # 1. Check banned FDCs / withdrawn drugs
+
     is_banned_fdc = False
     for pattern, reason in BANNED_OR_UNSAFE_PATTERNS:
         if pattern.search(comp_text):
@@ -247,11 +247,11 @@ def evaluate_medicine_safety(
             for grp in AGE_GROUPS:
                 suitability[grp] = {"status": "Contraindicated", "note": reason}
 
-    # 2. Check molecular Rx / Schedule-X requirements
+
     is_controlled = any(m in CONTROLLED_SEDATIVE_MOLECULES for m in molecules)
     requires_rx_molecular = rx_required or is_banned_fdc or any(m in RX_ONLY_MOLECULES for m in molecules)
 
-    # 3. Age-group & pregnancy risk rules
+
     for mol in molecules:
         if mol in PEDIATRIC_CONTRAINDICATED and not is_banned_fdc:
             note = PEDIATRIC_CONTRAINDICATED[mol]
@@ -280,7 +280,7 @@ def evaluate_medicine_safety(
             clinical_notes.append(f"Pregnancy: {note}")
             score -= 8.0
 
-    # Paracetamol high-dose pediatric caution (>650mg)
+
     lower_comp = comp_text.lower()
     if "paracetamol" in molecules and re.search(r"\b(650|1000)\s*mg\b", lower_comp):
         if suitability["pediatric_0_12"]["status"] == "Safe":
@@ -290,7 +290,7 @@ def evaluate_medicine_safety(
             }
             score -= 5.0
 
-    # 4. Unprescribed OTC push & contraindicated target-group enforcement
+
     normalized_track = "OTC" if str(track_type).upper() == "OTC" else "Rx"
     unprescribed_sale_alert = normalized_track == "OTC" and (
         rx_required or requires_rx_molecular or is_controlled or is_banned_fdc
@@ -452,8 +452,8 @@ def register_and_evaluate_product(
         "stock_status": "Blocked_Unsafe" if is_blocked else "In_Stock",
     }
 
-    # Always persist so the compliance block record & Safety Matrix remain auditable on the SKU,
-    # while blocking dispatch & OTC promotion whenever safety_verdict == Blocked_Unsafe.
+
+
     saved_product = store.upsert_product(product_record)
     get_hybrid_rag_engine().index_document(
         store=store,

@@ -39,7 +39,7 @@ class MobileFirebaseClient {
     }
   }
 
-  /// Mobile-native Google Sign-In returning verified Firebase ID token, email, and UID.
+
   static Future<GoogleSignInResult?> signInWithGoogle() async {
     await ensureInitialized();
     final provider = GoogleAuthProvider()

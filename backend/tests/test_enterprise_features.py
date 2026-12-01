@@ -37,7 +37,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
         cls.store.close()
 
     def test_multi_tenant_org_signup_login_and_isolation(self) -> None:
-        # 1. Sign up two independent pharma organizations
+
         signup_a = self.client.post(
             "/api/auth/org-signup",
             json={
@@ -54,7 +54,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
         self.assertEqual(data_a["firebase_uid"], "uid-alpha-01")
         self.assertEqual(data_a["initial_reps_created"], 0)
 
-        # Fresh organization must start completely clean (empty collections & zeroed KPIs)
+
         self.assertEqual(self.client.get("/api/reps", headers={"X-Org-ID": org_a}).json()["reps"], [])
         self.assertEqual(self.client.get("/api/leads", headers={"X-Org-ID": org_a}).json()["leads"], [])
         self.assertEqual(self.client.get("/api/products", headers={"X-Org-ID": org_a}).json()["products"], [])
@@ -67,7 +67,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
         self.assertEqual(empty_kpis["avg_assignment_speed_sec"], 0.0)
         self.assertEqual(empty_kpis["revenue_funnel"], [])
 
-        # Onboard a real Rx sales rep into org_a via POST /api/reps
+
         rep_resp = self.client.post(
             "/api/reps",
             headers={"X-Org-ID": org_a},
@@ -102,12 +102,12 @@ class TestEnterpriseFeatures(unittest.TestCase):
         self.assertNotEqual(org_a, org_b)
         self.assertEqual(self.client.get("/api/reps", headers={"X-Org-ID": org_b}).json()["reps"], [])
 
-        # Verify Firestore `organizations` mirror captured both orgs
+
         live_orgs = self.store.get_live_collection(DualStore.FIRESTORE_ORGANIZATIONS)
         self.assertIn(org_a, live_orgs)
         self.assertIn(org_b, live_orgs)
 
-        # 2. Verify org-login via Firebase/Google token, 404 ORG_NOT_REGISTERED, and 401 when missing
+
         login_resp = self.client.post(
             "/api/auth/org-login",
             json={"firebase_id_token": "dev:uid-alpha-01:admin@alphabiopharma.in"},
@@ -127,7 +127,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
         missing_token_login = self.client.post("/api/auth/org-login", json={})
         self.assertEqual(missing_token_login.status_code, 401)
 
-        # 3. Verify strict tenant isolation across leads & products via X-Org-ID
+
         ingest_a = self.client.post(
             "/api/leads/ingest",
             headers={"X-Org-ID": org_a},
@@ -161,7 +161,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
         org_id = signup["org_id"]
         headers = {"X-Org-ID": org_id}
 
-        # 1. Safe Adult Rx drug
+
         safe_resp = self.client.post(
             "/api/products/register",
             headers=headers,
@@ -180,7 +180,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
         self.assertFalse(safe_json["blocked"])
         self.assertIn("adult_18_64", safe_json["evaluation"]["age_group_suitability"])
 
-        # 2. Unsafe: Schedule-H / Banned FDC pushed on OTC for pediatric_0_12 -> Alert + Block
+
         unsafe_resp = self.client.post(
             "/api/products/register",
             headers=headers,
@@ -202,12 +202,12 @@ class TestEnterpriseFeatures(unittest.TestCase):
         self.assertIsNotNone(unsafe_json["compliance_log"])
         self.assertEqual(unsafe_json["live_alert"]["severity"], "Critical")
 
-        # Compliance Queue + Live Alerts immediately reflect violation
+
         comp_logs = self.client.get("/api/compliance/logs", headers=headers).json()["logs"]
         self.assertGreaterEqual(len(comp_logs), 1)
         self.assertEqual(comp_logs[0]["regulation_cited"], "CDSCO")
 
-        # Attempting sample/scheme dispatch for Blocked_Unsafe product returns 422
+
         otc_rep = self.client.post(
             "/api/reps",
             headers=headers,
@@ -249,7 +249,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
         headers = {"X-Org-ID": signup["org_id"]}
         today = datetime.now(timezone.utc).date()
 
-        # Expiring soon (<60 days) + low stock batch
+
         soon_resp = self.client.post(
             "/api/inventory/batches",
             headers=headers,
@@ -271,7 +271,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
         self.assertIn("EXPIRING_SOON", b_soon["status_flags"])
         self.assertIn("LOW_STOCK", b_soon["status_flags"])
 
-        # Expired batch -> EXPIRED_BLOCKED
+
         exp_resp = self.client.post(
             "/api/inventory/batches",
             headers=headers,
@@ -293,7 +293,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
         self.assertEqual(status["count"], 2)
         self.assertEqual(status["summary"]["expired_blocked_count"], 1)
         self.assertEqual(status["summary"]["expiring_soon_count"], 1)
-        # FEFO order places earliest expiry first
+
         self.assertEqual(status["batches"][0]["batch_number"], "EXPIRED-01")
         self.assertEqual(status["batches"][1]["fefo_priority_rank"], 2)
 
@@ -308,7 +308,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
         ).json()
         headers = {"X-Org-ID": signup["org_id"]}
 
-        # Register 1 geriatric-friendly cardiac drug & 1 pediatric-contraindicated fluoroquinolone
+
         self.client.post(
             "/api/products/register",
             headers=headers,
@@ -334,7 +334,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
             },
         )
 
-        # Unsafe pediatric case logging must be blocked (422)
+
         bad_case = self.client.post(
             "/api/clinical/cases",
             headers=headers,
@@ -350,7 +350,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
         )
         self.assertEqual(bad_case.status_code, 422)
 
-        # Valid adult fluoroquinolone & senior KOL geriatric cardiology case
+
         self.client.post(
             "/api/clinical/cases",
             headers=headers,
@@ -381,7 +381,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
             },
         )
 
-        # Junior resident at Manipal Hospital asks for geriatric cardiology case -> gets RX-CARD-SAFE
+
         rec_resp = self.client.post(
             "/api/clinical/recommend-for-junior",
             headers=headers,
@@ -401,7 +401,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
         self.assertTrue(top["same_hospital"])
         self.assertIn("Manipal Hospital", top["hospital_link"])
 
-        # Junior asks for pediatric_0_12 case -> Ciprofloxacin MUST be filtered out safely
+
         ped_rec = self.client.post(
             "/api/clinical/recommend-for-junior",
             headers=headers,
@@ -450,7 +450,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
                 self.assertEqual(keyless_store.firebase_auth_mode, "adc_keyless")
                 mock_admin.initialize_app.assert_called_once_with(options={"projectId": "jnnce-785af"})
 
-                # Writing and reading should circuit-break cleanly to local memory mirror if Firestore RPC raises 403
+
                 keyless_store.upsert_tenant(
                     {
                         "id": "22222222-2222-4222-8222-222222222222",
@@ -523,7 +523,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
                 "backend.main.httpx.post",
                 side_effect=[unregistered_resp, valid_resp, valid_resp, invalid_resp],
             ) as post_mock:
-                # Google user valid in Firebase but without an organization -> 404 ORG_NOT_REGISTERED
+
                 login_unreg = self.client.post(
                     "/api/auth/org-login",
                     json={"firebase_id_token": "eyJhbGciOiJSUzI1NiIsImtpZCI6InVuIn0.payload.sig"},
@@ -533,7 +533,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
                 self.assertEqual(login_unreg.json()["email"], "unregistered@gmail.com")
                 self.assertEqual(login_unreg.json()["firebase_uid"], "uid-unreg-google-77")
 
-                # Email & UID are extracted directly from verified Firebase ID token (no email/password form fields)
+
                 signup = self.client.post(
                     "/api/auth/org-signup",
                     json={
@@ -563,7 +563,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
                 self.assertEqual(login_bad.status_code, 401)
                 self.assertIn("INVALID_ID_TOKEN", login_bad.json()["detail"])
 
-                # "dev:" fallback token keeps working cleanly even when Identity Toolkit is configured
+
                 dev_login = self.client.post(
                     "/api/auth/org-login",
                     json={"firebase_id_token": "dev:uid-live-rest-01:liveadmin@jnncepharma.in"},
@@ -576,7 +576,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
             self.store.firebase_auth_mode = orig_mode
 
     def test_doctor_google_auth_quotas_adr_and_msl_desk(self) -> None:
-        # 1. Google user not registered as a doctor returns 404 DOCTOR_NOT_REGISTERED
+
         unreg = self.client.post(
             "/api/auth/doctor-login",
             json={"firebase_id_token": "dev:uid-doc-new:dr.mehta@gmail.com"},
@@ -586,7 +586,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
         self.assertEqual(unreg.json()["email"], "dr.mehta@gmail.com")
         self.assertEqual(unreg.json()["firebase_uid"], "uid-doc-new")
 
-        # 2. Sign up an institutional org and register one safe Rx drug + one controlled drug
+
         org = self.client.post(
             "/api/auth/org-signup",
             json={
@@ -628,7 +628,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
         safe_prod = next(p for p in prods if p["sku_code"] == "RX-ATZ-20")
         sed_prod = next(p for p in prods if p["sku_code"] == "RX-SED-05")
 
-        # 3. Register doctor linked by org_code (PL-XXXXXX) and verify 200 login
+
         reg = self.client.post(
             "/api/auth/doctor-register",
             json={
@@ -654,7 +654,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
         self.assertEqual(login.status_code, 200)
         self.assertEqual(login.json()["doctor_id"], doctor_id)
 
-        # 4. Initial quotas & UCPMP 2024 12-pack/year + course + sedative guardrails
+
         q0 = self.client.get(
             "/api/doctor/sample-quotas",
             params={"doctor_id": doctor_id, "org_id": org_id},
@@ -676,7 +676,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
         self.assertEqual(req_ok.status_code, 200)
         self.assertEqual(req_ok.json()["remaining_packs"], 2)
 
-        # Exceeding 12 packs/year must return 422 UCPMP_2024 block
+
         req_cap = self.client.post(
             "/api/doctor/sample-request",
             headers=headers,
@@ -690,7 +690,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
         self.assertEqual(req_cap.status_code, 422)
         self.assertTrue(req_cap.json()["detail"]["blocked"])
 
-        # Controlled sedative evaluation pack must be blocked under CDSCO/UCPMP
+
         req_sed = self.client.post(
             "/api/doctor/sample-request",
             headers=headers,
@@ -703,7 +703,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
         )
         self.assertEqual(req_sed.status_code, 422)
 
-        # 5. Severe ADR & MSL scientific inquiry persistence
+
         adr = self.client.post(
             "/api/safety/adr",
             headers=headers,
@@ -756,7 +756,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
         self.assertGreaterEqual(len(events["medical_inquiries"]), 1)
 
     def test_sales_rep_google_auth_login_and_registration(self) -> None:
-        # 1. Unregistered Google user on Mobile gets 404 REP_NOT_REGISTERED
+
         unreg = self.client.post(
             "/api/auth/rep-login",
             json={"firebase_id_token": "dev:uid-rep-new:rohan.rep@gmail.com"},
@@ -765,7 +765,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
         self.assertEqual(unreg.json()["detail"], "REP_NOT_REGISTERED")
         self.assertEqual(unreg.json()["email"], "rohan.rep@gmail.com")
 
-        # 2. Create organization on Web and register rep via org_code
+
         org = self.client.post(
             "/api/auth/org-signup",
             json={
@@ -795,7 +795,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
         self.assertEqual(reg_json["org_id"], org_id)
         self.assertEqual(reg_json["rep"]["role_type"], "Trade_OTC")
 
-        # 3. Subsequent rep-login succeeds via UID
+
         login_ok = self.client.post(
             "/api/auth/rep-login",
             json={"firebase_id_token": "dev:uid-rep-new:rohan.rep@gmail.com"},
@@ -803,7 +803,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
         self.assertEqual(login_ok.status_code, 200)
         self.assertEqual(login_ok.json()["rep_id"], reg_json["rep_id"])
 
-        # 4. Manager-precreated rep links seamlessly when signing in with Google email
+
         pre = self.client.post(
             "/api/reps",
             headers={"X-Org-ID": org_id},
@@ -1095,7 +1095,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
             },
         ).json()["product"]
 
-        # 1. Drug-drug interaction + duplicate ingredient + organ comorbidity check
+
         ddi = self.client.post(
             "/api/clinical/interaction-check",
             headers=headers,
@@ -1118,7 +1118,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
         self.assertIn("Duplicate_Ingredient", alert_types)
         self.assertIn("Comorbidity", alert_types)
 
-        # 2. Encounter rejects pregnancy-contraindicated medicine (Atorvastatin)
+
         blocked_preg = self.client.post(
             "/api/doctor/encounters",
             headers=headers,
@@ -1139,7 +1139,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
         )
         self.assertEqual(blocked_preg.status_code, 422)
 
-        # 3. Valid encounter with starter packs succeeds, then >12-pack cumulative cap blocks
+
         ok_enc = self.client.post(
             "/api/doctor/encounters",
             headers=headers,
@@ -1222,7 +1222,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
         org_id = org["org_id"]
         headers = {"X-Org-ID": org_id}
 
-        # Register real active Rx & OTC reps for Agent 4 reconciliation
+
         rx_rep = self.client.post(
             "/api/reps",
             headers=headers,
@@ -1415,12 +1415,12 @@ class TestEnterpriseFeatures(unittest.TestCase):
             self.assertEqual(pharm["priority"], "Warm")
             self.assertEqual(pharm["assigned_rep_id"], otc_rep["id"])
 
-            # Verify persisted in DualStore list_leads
+
             listed = self.client.get("/api/leads", headers=headers).json()["leads"]
             self.assertGreaterEqual(len(listed), 2)
             self.assertTrue(any(l.get("enrichment_json", {}).get("next_action") for l in listed))
 
-            # Degraded scrape response
+
             degraded = self.client.post(
                 "/api/discovery/scrape-url",
                 headers=headers,
@@ -1430,7 +1430,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
             self.assertTrue(degraded.json()["degraded"])
             self.assertEqual(degraded.json()["leads"][0]["priority"], "Cold")
 
-            # 400 SSRF forwarding
+
             ssrf = self.client.post(
                 "/api/discovery/scrape-url",
                 headers=headers,
@@ -1439,7 +1439,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
             self.assertEqual(ssrf.status_code, 400)
             self.assertIn("SSRF", ssrf.json()["detail"])
 
-            # 422 validation forwarding
+
             bad_url = self.client.post(
                 "/api/discovery/scrape-url",
                 headers=headers,
@@ -1469,18 +1469,18 @@ class TestEnterpriseFeatures(unittest.TestCase):
         self.assertEqual(b1["clinical_cases_added"], 6)
         self.assertEqual(b1["encounters_added"], 6)
 
-        # Verify idempotency when triggered a second time
+
         pop2 = self.client.post("/api/workspace/populate", headers=headers, json={})
         self.assertEqual(pop2.status_code, 200)
         self.assertEqual(pop2.json()["batches_added"], 0)
         self.assertEqual(pop2.json()["encounters_added"], 0)
 
-        # Verify 6-agent enrichment is attached on seeded leads
+
         leads = self.client.get("/api/leads", headers=headers).json()["leads"]
         self.assertEqual(len(leads), 12)
         self.assertTrue(all(bool(l.get("enrichment_json", {}).get("next_action")) for l in leads))
 
-        # Rebalance should move leads away from Unavailable (Rohan Mehra) & full-cap (Ananya Roy)
+
         reb = self.client.post("/api/workforce/rebalance", headers=headers)
         self.assertEqual(reb.status_code, 200)
         reb_body = reb.json()
@@ -1499,7 +1499,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
             _normalize_base_url,
         )
 
-        # 1. URL & /api/v1 normalization checks
+
         self.assertEqual(
             _normalize_base_url("https://jnnce-2qb1.onrender.com"),
             "https://jnnce-2qb1.onrender.com/api/v1",
@@ -1517,7 +1517,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
             os.environ.pop("EXTERNAL_DISCOVERY_AGENT_URL", None)
             self.assertEqual(_get_base_url(), "https://jnnce-2qb1.onrender.com/api/v1")
 
-        # 2. Missing / invalid X-Org-ID enforcement
+
         no_org = self.client.get("/api/discovery/agent-status")
         self.assertEqual(no_org.status_code, 403)
         bad_org = self.client.post(
@@ -1527,7 +1527,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
         )
         self.assertEqual(bad_org.status_code, 403)
 
-        # Register two isolated tenants A & B
+
         org_a = self.client.post(
             "/api/auth/org-signup",
             json={
@@ -1600,7 +1600,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
                             ],
                         },
                     )
-                # Full Render contract response (with potential.network_connections & assignment.representative_name)
+
                 return httpx.Response(
                     200,
                     json={
@@ -1668,7 +1668,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
         with patch("backend.services.external_discovery_bridge.httpx.AsyncClient", _RetryMockClient), patch(
             "backend.services.external_discovery_bridge.asyncio.sleep", new=AsyncMock()
         ):
-            # Render cold-start 503 retry -> succeeds on attempt 2
+
             res1 = self.client.post(
                 "/api/discovery/scrape-url",
                 headers={"X-Org-ID": org_a},
@@ -1681,7 +1681,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
             self.assertEqual(lead1["assigned_rep_id"], rep_a["id"])
             self.assertEqual(lead1["enrichment_json"]["data_completeness_score"], 86.0)
 
-            # Re-scraping same website in same org deduplicates & updates existing lead (same ID, no extra rep workload)
+
             call_state["mode"] = "succeed"
             res2 = self.client.post(
                 "/api/discovery/scrape-url",
@@ -1695,7 +1695,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
             org_a_leads = self.client.get("/api/leads", headers={"X-Org-ID": org_a}).json()["leads"]
             self.assertEqual(len(org_a_leads), 1)
 
-            # Tenant B scraping the same hospital creates its own isolated lead record
+
             res_b = self.client.post(
                 "/api/discovery/scrape-url",
                 headers={"X-Org-ID": org_b},
@@ -1705,7 +1705,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
             self.assertEqual(res_b.json()["leads"][0]["deduplication_action"], "created_new")
             self.assertNotEqual(res_b.json()["leads"][0]["id"], lead1["id"])
 
-            # Empty results handled cleanly
+
             call_state["mode"] = "empty_payload"
             empty_res = self.client.post(
                 "/api/discovery/ai-search",
@@ -1715,7 +1715,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
             self.assertEqual(empty_res.status_code, 200)
             self.assertEqual(empty_res.json()["count"], 0)
 
-            # Incomplete minimal LeadRecord handled cleanly without crashing
+
             call_state["mode"] = "incomplete_payload"
             inc_res = self.client.post(
                 "/api/discovery/ai-search",
@@ -1725,7 +1725,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
             self.assertEqual(inc_res.status_code, 200)
             self.assertEqual(inc_res.json()["count"], 1)
 
-            # Double timeout returns clean 504 without crashing FastAPI
+
             call_state["mode"] = "always_timeout"
             to_res = self.client.post(
                 "/api/discovery/scrape-url",
@@ -1741,7 +1741,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
         returning status='degraded' with real leads + a user-visible fallback_note."""
         from unittest.mock import AsyncMock, patch
 
-        # ---- Arrange: sign up a fresh org with one rep ----
+
         org_id = self.client.post(
             "/api/auth/org-signup",
             json={
@@ -1766,10 +1766,10 @@ class TestEnterpriseFeatures(unittest.TestCase):
 
         post_calls: list[str] = []
 
-        async def _mock_post(url: str, json: dict | None = None, **kwargs: object) -> httpx.Response:  # type: ignore[name-defined]
+        async def _mock_post(url: str, json: dict | None = None, **kwargs: object) -> httpx.Response:
             post_calls.append(url)
             if "/leads/discover" in url:
-                # Simulate Groq 429 — Render returns failed with 0 leads
+
                 return httpx.Response(
                     200,
                     json={
@@ -1782,7 +1782,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
                         "summary": {"mode": "autonomous", "leads_collected": 0},
                     },
                 )
-            # /leads/scrape-url — heuristic engine succeeds with a full LeadRecord
+
             return httpx.Response(
                 200,
                 json={
@@ -1852,7 +1852,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
         async def _mock_ddg(query: str, limit: int) -> list[str]:
             return ["https://fallback-hospital.example.org"]
 
-        import httpx  # local import for Response construction above
+        import httpx
 
         with (
             patch("backend.services.external_discovery_bridge.httpx.AsyncClient", _MockAsyncClient),
@@ -1872,23 +1872,23 @@ class TestEnterpriseFeatures(unittest.TestCase):
                 },
             )
 
-        # ---- Assert ----
+
         self.assertEqual(res.status_code, 200)
         body = res.json()
 
-        # Must be degraded (not failed) because fallback succeeded
+
         self.assertEqual(body["status"], "degraded", msg=f"Unexpected status: {body}")
         self.assertTrue(body["degraded"], msg="`degraded` flag should be True")
 
-        # Must have exactly 1 fallback lead persisted into DualStore
+
         self.assertEqual(body["count"], 1, msg=f"Expected 1 lead, got: {body.get('count')}")
         self.assertEqual(body["leads"][0]["organization_name"], "Fallback Hospital")
 
-        # fallback_note must mention 429
+
         fallback_note = body.get("fallback_note") or body.get("message") or ""
         self.assertIn("429", fallback_note, msg="fallback_note should mention 429 rate limit")
 
-        # Confirm both /leads/discover AND /leads/scrape-url were called (429 triggered scrape)
+
         discover_calls = [u for u in post_calls if "/leads/discover" in u]
         scrape_calls = [u for u in post_calls if "/leads/scrape-url" in u]
         self.assertGreaterEqual(len(discover_calls), 1, "Should have called /leads/discover")
@@ -1908,7 +1908,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
         ).json()["org_id"]
         headers = {"X-Org-ID": org_id}
 
-        # 1. Register a Warfarin SKU first so portfolio DDI can detect it
+
         res_seed = self.client.post(
             "/api/products/batch-register",
             headers=headers,
@@ -1931,13 +1931,13 @@ class TestEnterpriseFeatures(unittest.TestCase):
         self.assertEqual(res_seed.status_code, 200)
         self.assertEqual(res_seed.json()["registered_count"], 1)
 
-        # 2. Preview 5-layer scrutiny on a multi-medicine batch
+
         scrutiny_res = self.client.post(
             "/api/products/scrutinize",
             headers=headers,
             json={
                 "items": [
-                    # Item A: Banned FDC (Nimesulide + Paracetamol) -> Approved_With_Warnings
+
                     {
                         "sku": "RX-NIM-100",
                         "name": "NimePara",
@@ -1946,7 +1946,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
                         "schedule": "Schedule H",
                         "indication": "Acute pain",
                     },
-                    # Item B: Schedule H registered as OTC -> Blocked
+
                     {
                         "sku": "OTC-BAD-1",
                         "name": "AmoxOTC",
@@ -1955,7 +1955,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
                         "schedule": "Schedule H",
                         "indication": "Bacterial infection",
                     },
-                    # Item C: Expired batch -> Blocked
+
                     {
                         "sku": "RX-EXP-1",
                         "name": "AspirinCardio",
@@ -1980,7 +1980,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
         self.assertEqual(s_body["reports"][1]["verdict"], "Blocked")
         self.assertEqual(s_body["reports"][2]["verdict"], "Blocked")
 
-        # 3. Batch-register the same 3 items: only Item A should persist
+
         reg_res = self.client.post(
             "/api/products/batch-register",
             headers=headers,
@@ -2013,7 +2013,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
         self.assertEqual(r_body["registered_count"], 1)
         self.assertEqual(r_body["blocked_count"], 1)
 
-        # Verify registered product is persisted in org catalog
+
         prods_res = self.client.get("/api/products", headers=headers)
         self.assertEqual(prods_res.status_code, 200)
         self.assertGreaterEqual(prods_res.json()["count"], 2)
@@ -2032,7 +2032,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
         ).json()["org_id"]
         headers = {"X-Org-ID": org_id}
 
-        # 1. Deep Inference (FT-Transformer + MC Dropout + GAT + Conformal GRU)
+
         dl_res = self.client.post(
             "/api/ml/deep-inference",
             headers=headers,
@@ -2055,7 +2055,7 @@ class TestEnterpriseFeatures(unittest.TestCase):
         self.assertIn("mean_cascade_lift", dl_body["gat_kol"])
         self.assertIn("days_to_stockout_p50", dl_body["conformal_gru"])
 
-        # 2. GenAI Studio + UCPMP/DMRA Critic Rewrite
+
         genai_res = self.client.post(
             "/api/genai/generate",
             headers=headers,
@@ -2070,6 +2070,108 @@ class TestEnterpriseFeatures(unittest.TestCase):
         self.assertGreaterEqual(g_body["critic_rewrites_count"], 2)
         self.assertNotIn("cures diabetes", g_body["compliant_output"].lower())
         self.assertNotIn("free vacation", g_body["compliant_output"].lower())
+
+
+    def test_duplicate_consolidation_email_draft_and_assignment_kpis(self) -> None:
+        """Verify duplicate lead consolidation on /api/leads/ingest, GenAI email_draft mode,
+        and leads_pending_assignment / avg_assignment_time_seconds KPIs."""
+        org_id = self.client.post(
+            "/api/auth/org-signup",
+            json={
+                "name": "AlignTest Pharma",
+                "license_no": "DL-KA-2026-4444",
+                "firebase_id_token": "dev:uid-align:ops@align.in",
+            },
+        ).json()["org_id"]
+        headers = {"X-Org-ID": org_id}
+
+        lead_payload = {
+            "full_name": "Dr. Kavya Rao",
+            "organization_name": "City Heart Center",
+            "organization_type": "Hospital",
+            "track_type": "Rx",
+            "specialty": "Cardiology",
+            "city_zone": "Bengaluru",
+            "email": "kavya@cityheart.in",
+            "consent_verified": True,
+        }
+        r1 = self.client.post("/api/leads/ingest", headers=headers, json=lead_payload)
+        self.assertEqual(r1.status_code, 200)
+
+        r2 = self.client.post("/api/leads/ingest", headers=headers, json=lead_payload)
+        self.assertEqual(r2.status_code, 200)
+        self.assertEqual(r2.json().get("deduplication_action"), "consolidated_duplicate")
+
+        kpis = self.client.get("/api/telemetry/kpis", headers=headers).json()
+        self.assertIn("leads_pending_assignment", kpis)
+        self.assertIn("avg_assignment_time_seconds", kpis)
+
+        email_res = self.client.post(
+            "/api/genai/generate",
+            headers=headers,
+            json={"mode": "email_draft", "context": {"product_name": "CardioShield 10mg", "doctor_name": "Dr. Kavya Rao"}},
+        )
+        self.assertEqual(email_res.status_code, 200)
+        self.assertIn("Subject:", email_res.json()["compliant_output"])
+
+
+    def test_autonomous_mission_ucpmpd_dossier_and_notifications(self) -> None:
+        """Verify /api/agents/run-mission, /api/agents/stream, UCMPMD device scrutiny,
+        /api/compliance/audit-dossier, and /api/notifications."""
+        org_id = self.client.post(
+            "/api/auth/org-signup",
+            json={
+                "name": "MissionTest Pharma",
+                "license_no": "DL-KA-2026-5555",
+                "firebase_id_token": "dev:uid-mission:ops@mission.in",
+            },
+        ).json()["org_id"]
+        headers = {"X-Org-ID": org_id}
+
+
+        m_res = self.client.post(
+            "/api/agents/run-mission",
+            headers=headers,
+            json={"mission_type": "stockout_to_pitch_rescue"},
+        )
+        self.assertEqual(m_res.status_code, 200)
+        m_body = m_res.json()
+        self.assertEqual(m_body["status"], "completed")
+        self.assertGreaterEqual(len(m_body["trace_steps"]), 3)
+
+
+        s_res = self.client.get("/api/agents/stream?mission_type=kol_ripple_expansion", headers=headers)
+        self.assertEqual(s_res.status_code, 200)
+        self.assertIn("data:", s_res.text)
+
+
+        dev_res = self.client.post(
+            "/api/products/scrutinize",
+            headers=headers,
+            json={
+                "items": [
+                    {
+                        "sku": "DEV-STENT-01",
+                        "name": "CoroStent Drug-Eluting",
+                        "composition": "Sirolimus-eluting cobalt chromium",
+                        "category": "Medical_Device",
+                        "device_class": "Class C",
+                        "indication": "Coronary artery stenosis",
+                    }
+                ]
+            },
+        )
+        self.assertEqual(dev_res.status_code, 200)
+        self.assertIn("UCMPMD", " ".join(dev_res.json()["reports"][0]["warnings"]))
+
+
+        dossier = self.client.get("/api/compliance/audit-dossier", headers=headers)
+        self.assertEqual(dossier.status_code, 200)
+        self.assertIn("audit_hash", dossier.json())
+
+        ntf = self.client.get("/api/notifications", headers=headers)
+        self.assertEqual(ntf.status_code, 200)
+        self.assertGreaterEqual(ntf.json()["unread_count"], 1)
 
 
 if __name__ == "__main__":

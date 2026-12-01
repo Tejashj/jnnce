@@ -63,7 +63,7 @@ def normalize_taxonomy(lead_data: dict[str, Any]) -> dict[str, Any]:
     combined_org = f"{raw_org_type} {raw_org_name}".strip()
     combined_spec = f"{raw_spec} {raw_interest}".strip()
 
-    # Canonical organization_type & inferred track_type
+
     matched_org_type = enriched.get("organization_type")
     inferred_track = enriched.get("track_type")
 
@@ -79,7 +79,7 @@ def normalize_taxonomy(lead_data: dict[str, Any]) -> dict[str, Any]:
     else:
         inferred_track = inferred_track or CANONICAL_ORG_TYPES[matched_org_type][0]
 
-    # Canonical specialty
+
     matched_spec = enriched.get("specialty")
     if matched_spec not in CANONICAL_SPECIALTIES:
         matched_spec = None
@@ -99,7 +99,7 @@ def normalize_taxonomy(lead_data: dict[str, Any]) -> dict[str, Any]:
     enriched["phone"] = normalize_phone(enriched.get("phone")) or enriched.get("phone")
     enriched["email"] = normalize_email(enriched.get("email")) or enriched.get("email")
 
-    # Data quality completeness check
+
     required_fields = ["full_name", "organization_name", "city_zone", "specialty"]
     contact_ok = bool(enriched.get("phone") or enriched.get("email"))
     license_ok = bool(

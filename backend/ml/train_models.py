@@ -105,7 +105,7 @@ def train_and_evaluate(dataset_path: Path = DATASET_PATH) -> dict[str, Any]:
         random_state=42,
     )
 
-    # Calibrated XGBoost pipeline for accurate conversion probability (0-100%)
+
     base_xgb = XGBClassifier(**xgb_params)
     calibrated_clf = CalibratedClassifierCV(
         estimator=base_xgb,
@@ -114,12 +114,12 @@ def train_and_evaluate(dataset_path: Path = DATASET_PATH) -> dict[str, Any]:
     )
     calibrated_clf.fit(X_train_proc, y_train)
 
-    # Full-train XGBClassifier for SHAP TreeExplainer attributions
+
     xgb_for_shap = XGBClassifier(**xgb_params)
     xgb_for_shap.fit(X_train_proc, y_train)
     explainer = shap.TreeExplainer(xgb_for_shap)
 
-    # Evaluate on 20% stratified holdout test set
+
     y_prob = calibrated_clf.predict_proba(X_test_proc)[:, 1]
     y_pred = (y_prob >= 0.50).astype(int)
 
@@ -129,7 +129,7 @@ def train_and_evaluate(dataset_path: Path = DATASET_PATH) -> dict[str, Any]:
     roc_auc = float(roc_auc_score(y_test, y_prob))
     brier = float(brier_score_loss(y_test, y_prob))
 
-    # Build a single scikit-learn Pipeline wrapper for standard inference
+
     calibrated_pipeline = Pipeline(
         steps=[
             ("preprocessor", preprocessor),
@@ -149,7 +149,7 @@ def train_and_evaluate(dataset_path: Path = DATASET_PATH) -> dict[str, Any]:
     joblib.dump(artifact, MODEL_PATH)
     joblib.dump(explainer, SHAP_EXPLAINER_PATH)
 
-    # Train PyTorch LeadConversionNet and persist deep_lead_net.pt
+
     from backend.ml.deep_lead_ensemble import (
         DEEP_NET_PATH,
         PYTORCH_WEIGHT,

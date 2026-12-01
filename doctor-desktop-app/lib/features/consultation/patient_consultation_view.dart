@@ -719,7 +719,7 @@ class _PatientConsultationViewState extends ConsumerState<PatientConsultationVie
 
           const SizedBox(height: 16),
 
-          // Contextual Action Bar
+
           GlassCard(
             child: Wrap(
               spacing: 12,

@@ -51,6 +51,13 @@ class _CommandCenterViewState extends ConsumerState<CommandCenterView> {
       child: ListView(
         padding: const EdgeInsets.all(PharmaLeadSpacing.lg),
         children: [
+          const Padding(
+            padding: EdgeInsets.only(bottom: 12),
+            child: Text(
+              'Track live doctor & pharmacy inquiries, conversion health, and territory response times at a glance.',
+              style: TextStyle(fontSize: 12, color: PharmaLeadColors.textSecondary),
+            ),
+          ),
           Wrap(
             spacing: 12,
             runSpacing: 12,

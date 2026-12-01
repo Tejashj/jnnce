@@ -90,7 +90,7 @@ def _normalize_lead(lead_dict: dict[str, Any]) -> dict[str, Any]:
         if val is not None and val != "":
             normalized[key] = val
 
-    # Coerce numeric/boolean flags cleanly
+
     for bool_col in ("requested_sample_or_scheme", "is_dept_head", "kol_connected", "consent_verified"):
         normalized[bool_col] = int(bool(normalized[bool_col]))
     normalized["specialty_alignment_score"] = float(np.clip(float(normalized["specialty_alignment_score"]), 0.0, 1.0))
@@ -182,7 +182,7 @@ def _format_shap_label(feature_name: str, shap_val: float, lead: dict[str, Any])
     elif clean == "consent_verified":
         desc = "Consent Verified" if lead["consent_verified"] else "Consent Unverified"
     else:
-        # One-hot categorical e.g. hospital_tier_Tier_1 -> Hospital Tier: Tier 1
+
         desc = clean.replace("_", " ").title()
 
     return f"{sign} {desc}"
@@ -284,7 +284,7 @@ def evaluate_lead(
     xgb_score = round(xgb_prob * 100.0, 2)
     nn_score = round((nn_prob if nn_prob is not None else xgb_prob) * 100.0, 2)
 
-    # SHAP attributions
+
     shap_values = explainer.shap_values(X_proc)
     if isinstance(shap_values, list):
         sv = np.asarray(shap_values[1] if len(shap_values) > 1 else shap_values[0])[0]
@@ -298,7 +298,7 @@ def evaluate_lead(
         for idx in top_indices
     ]
 
-    # AI Confidence: combines decision margin from 0.5, rules-vs-ML agreement, and XGB-vs-NN agreement
+
     margin_conf = abs(ml_prob - 0.5) * 2.0
     agreement = 1.0 - abs((rules_score / 100.0) - ml_prob)
     model_agreement = 1.0 - abs(xgb_prob - (nn_prob if nn_prob is not None else xgb_prob))
@@ -363,7 +363,7 @@ def compute_kol_graph(leads_list: list[dict[str, Any]]) -> dict[str, Any]:
         if is_head and hosp not in ("Independent", "None", ""):
             dept_heads_by_group.setdefault((hosp, spec), []).append(lid)
 
-    # Connect Dept Heads -> specialists in the same (hospital, specialty)
+
     for lead in leads_list:
         lid = str(lead.get("lead_id") or lead.get("id") or "")
         if not lid:
@@ -384,7 +384,7 @@ def compute_kol_graph(leads_list: list[dict[str, Any]]) -> dict[str, Any]:
     if len(graph.nodes) == 0:
         return {"nodes": [], "edges": [], "scores_by_lead_id": {}}
 
-    # Out-degree centrality + reversed PageRank (influence flows from KOLs outward)
+
     pagerank = nx.pagerank(graph.reverse(copy=True), alpha=0.85)
     max_pr = max(pagerank.values()) or 1.0
 

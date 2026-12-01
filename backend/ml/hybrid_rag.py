@@ -87,7 +87,7 @@ class PairwiseNeuralReranker(nn.Module):
             nn.SiLU(),
             nn.Linear(16, 1),
         )
-        # Calibrate weights deterministically around high-precision retrieval signals
+
         with torch.no_grad():
             self.net[0].weight.copy_(
                 torch.tensor(
@@ -321,7 +321,7 @@ class HybridRAGEngine:
                 emb = np.asarray(encode_texts([r.get("content", "")])[0][0], dtype=np.float32)
             d_norm = float(np.linalg.norm(emb)) or 1.0
             cos = float(np.dot(q_vec, emb) / (q_norm * d_norm))
-            # Map cosine [-1, 1] -> [0, 1] for stable confidence display
+
             dense_scores.append(round(max(0.0, min(1.0, (cos + 1.0) / 2.0)), 4))
             valid_rows.append(r)
             doc_texts.append(str(r.get("content", "")))

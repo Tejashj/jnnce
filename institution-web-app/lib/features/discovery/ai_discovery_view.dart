@@ -14,12 +14,12 @@ class AiDiscoveryView extends ConsumerStatefulWidget {
 }
 
 class _AiDiscoveryViewState extends ConsumerState<AiDiscoveryView> {
-  int _activeTab = 0; // 0 = Autonomous AI Discovery, 1 = Manual Website Scraper
+  int _activeTab = 0;
 
   Map<String, dynamic>? _agentStatus;
   bool _checkingStatus = false;
 
-  // Pane A: Autonomous Discovery
+
   String _orgType = 'Hospitals';
   final TextEditingController _locationCtrl = TextEditingController(text: 'Bengaluru, India');
   final TextEditingController _keywordCtrl = TextEditingController();
@@ -28,7 +28,7 @@ class _AiDiscoveryViewState extends ConsumerState<AiDiscoveryView> {
       TextEditingController(text: 'CardioShield 10mg');
   int _desiredLeads = 5;
 
-  // Pane B: Manual Website Scraper
+
   final TextEditingController _urlCtrl = TextEditingController();
   int _maxPages = 5;
   final Set<String> _focusAreas = {'departments', 'contact'};
@@ -39,7 +39,7 @@ class _AiDiscoveryViewState extends ConsumerState<AiDiscoveryView> {
   bool _degradedMode = false;
   String? _statusMessage;
   String? _errorBanner;
-  bool _errorBannerIsCritical = false; // true = red (failed), false = amber (degraded)
+  bool _errorBannerIsCritical = false;
   List<Map<String, dynamic>> _discoveredLeads = [];
 
   static const _orgTypes = <String>[
@@ -311,7 +311,7 @@ class _AiDiscoveryViewState extends ConsumerState<AiDiscoveryView> {
     return ListView(
       padding: const EdgeInsets.all(PharmaLeadSpacing.lg),
       children: [
-        // Live Agent Status Bar
+
         GlassCard(
           borderColor: (online ? p.compliantGreen : p.warmWarning).withValues(alpha: 0.5),
           child: Column(
@@ -371,7 +371,7 @@ class _AiDiscoveryViewState extends ConsumerState<AiDiscoveryView> {
         ),
         const SizedBox(height: 14),
 
-        // Mode Switcher
+
         SegmentedButton<int>(
           segments: const [
             ButtonSegment(

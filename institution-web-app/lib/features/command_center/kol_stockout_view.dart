@@ -63,7 +63,7 @@ class _KolStockoutViewState extends ConsumerState<KolStockoutView> {
     return ListView(
       padding: const EdgeInsets.all(PharmaLeadSpacing.lg),
       children: [
-        // 2 km Pharmacy Stockout Radar Simulator
+
         GlassCard(
           borderColor: p.hotCritical.withValues(alpha: 0.6),
           child: Column(
@@ -137,7 +137,7 @@ class _KolStockoutViewState extends ConsumerState<KolStockoutView> {
 
         const SizedBox(height: 16),
 
-        // KOL Influence Graph Cards
+
         GlassCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

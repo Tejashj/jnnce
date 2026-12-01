@@ -40,7 +40,7 @@ class TestCloudSetup(unittest.TestCase):
         self.assertTrue((self.tmp_dir / "backend" / ".env").is_file())
         self.assertTrue((self.tmp_dir / "web-app" / ".env.local").is_file())
 
-        # Create a dummy service account file and run --init non-interactively
+
         sa_src = self.tmp_dir / "downloaded_sa.json"
         sa_src.write_text(
             json.dumps(

@@ -1,7 +1,7 @@
 {
   "model_version": "xgb-pytorch-stacked-v2.0.0",
   "ml_ensemble": "xgboost_pytorch_stacked",
-  "trained_at": "2026-12-01T03:02:25.435341+00:00",
+  "trained_at": "2026-12-01T04:51:09.801566+00:00",
   "dataset_rows": 2501,
   "org_feedback_rows_used": 1,
   "train_rows": 2000,

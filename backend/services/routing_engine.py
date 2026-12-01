@@ -22,7 +22,7 @@ from backend.database.dual_store import DualStore
 def haversine_km(lat1: float | None, lng1: float | None, lat2: float | None, lng2: float | None) -> float:
     """Great-circle distance in kilometers between two (lat, lng) coordinates."""
     if lat1 is None or lng1 is None or lat2 is None or lng2 is None:
-        return 15.0  # neutral fallback distance when coordinates are absent
+        return 15.0
 
     r_km = 6371.0
     phi1, phi2 = math.radians(lat1), math.radians(lat2)
@@ -39,7 +39,7 @@ def score_rep_for_lead(lead: dict[str, Any], rep: dict[str, Any]) -> float:
     0.40 * Specialty_or_Channel_Match + 0.30 * Haversine_Geo_Proximity
     + 0.20 * Remaining_Capacity + 0.10 * Historical_Win_Rate
     """
-    # 1. Specialty / Channel Match
+
     lead_spec = str(lead.get("specialty") or "").lower()
     rep_tags = [str(t).lower() for t in (rep.get("specialty_tags") or [])]
     if lead_spec and lead_spec in rep_tags:
@@ -49,18 +49,18 @@ def score_rep_for_lead(lead: dict[str, Any], rep: dict[str, Any]) -> float:
     else:
         spec_match = 0.35
 
-    # 2. Haversine Geo Proximity (1.0 at 0 km, decays smoothly over 25 km)
+
     dist_km = haversine_km(lead.get("lat"), lead.get("lng"), rep.get("lat"), rep.get("lng"))
     geo_prox = max(0.0, 1.0 - (dist_km / 25.0))
     if lead.get("city_zone") and lead.get("city_zone") == rep.get("territory_zone"):
         geo_prox = min(1.0, geo_prox + 0.15)
 
-    # 3. Remaining Capacity
+
     max_cap = max(1, int(rep.get("max_capacity", 50)))
     active = int(rep.get("active_lead_count", 0))
     rem_cap = max(0.0, (max_cap - active) / max_cap)
 
-    # 4. Historical Win Rate
+
     win_rate = float(min(1.0, max(0.0, rep.get("historical_win_rate", 0.3))))
 
     return round(0.40 * spec_match + 0.30 * geo_prox + 0.20 * rem_cap + 0.10 * win_rate, 4)

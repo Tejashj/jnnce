@@ -67,7 +67,7 @@ class TestPharmaLeadAPI(unittest.TestCase):
         self.assertEqual(data["lead"]["track_type"], "Rx")
         lead_id = data["lead"]["id"]
 
-        # Duplicate phone should merge, not duplicate
+
         dup_resp = self.client.post(
             "/api/leads/ingest",
             json={
@@ -80,7 +80,7 @@ class TestPharmaLeadAPI(unittest.TestCase):
         self.assertEqual(dup_resp.json()["action"], "merged_duplicate")
         self.assertIn("LipidStat 20mg", dup_resp.json()["lead"]["product_interest"])
 
-        # Detail, stage update, override, and reject
+
         detail = self.client.get(f"/api/leads/{lead_id}")
         self.assertEqual(detail.status_code, 200)
         self.assertIn("explainability", detail.json())
@@ -101,7 +101,7 @@ class TestPharmaLeadAPI(unittest.TestCase):
         self.assertEqual(override_resp.status_code, 200)
         self.assertTrue(override_resp.json()["ownership_history"]["overridden_by_manager"])
 
-        # Toggle availability -> cascading failover
+
         failover_resp = self.client.post(
             f"/api/reps/{target_rep_id}/toggle-availability",
             json={"is_available": False},
@@ -109,7 +109,7 @@ class TestPharmaLeadAPI(unittest.TestCase):
         self.assertEqual(failover_resp.status_code, 200)
         self.assertGreaterEqual(failover_resp.json()["failover_reassigned_count"], 1)
 
-        # Re-enable rep
+
         self.client.post(
             f"/api/reps/{target_rep_id}/toggle-availability",
             json={"is_available": True},
@@ -152,7 +152,7 @@ class TestPharmaLeadAPI(unittest.TestCase):
         normal_rx = next(p for p in products if p["track_type"] == "Rx" and not p["is_controlled_sedative"])
         sedative_rx = next(p for p in products if p["is_controlled_sedative"])
 
-        # 1. Valid Rx sample (4 packs, 2 patient courses) -> OK
+
         ok_resp = self.client.post(
             "/api/samples-schemes/dispatch",
             json={
@@ -166,7 +166,7 @@ class TestPharmaLeadAPI(unittest.TestCase):
         )
         self.assertEqual(ok_resp.status_code, 200)
 
-        # 2. Exceeding 12 packs/year -> 422 UCPMP block
+
         cap_resp = self.client.post(
             "/api/samples-schemes/dispatch",
             json={
@@ -181,7 +181,7 @@ class TestPharmaLeadAPI(unittest.TestCase):
         self.assertEqual(cap_resp.status_code, 422)
         self.assertIn("ucpmp_12_pack_annual_cap", cap_resp.json()["detail"]["violated_rules"])
 
-        # 3. Non-prescriber Rx sample -> 422 UCPMP block
+
         non_presc_resp = self.client.post(
             "/api/samples-schemes/dispatch",
             json={
@@ -195,7 +195,7 @@ class TestPharmaLeadAPI(unittest.TestCase):
         )
         self.assertEqual(non_presc_resp.status_code, 422)
 
-        # 4. Controlled sedative Rx sample -> 422 UCPMP block
+
         sed_resp = self.client.post(
             "/api/samples-schemes/dispatch",
             json={
@@ -209,7 +209,7 @@ class TestPharmaLeadAPI(unittest.TestCase):
         )
         self.assertEqual(sed_resp.status_code, 422)
 
-        # 5. Red-team compliance & review
+
         red_resp = self.client.post(
             "/api/compliance/red-team-test",
             json={"draft_text": "100% safe guaranteed cure for diabetes with free flight!"},
@@ -229,7 +229,7 @@ class TestPharmaLeadAPI(unittest.TestCase):
         rx_leads = self.store._select_rows("leads", {"tenant_id": DEFAULT_TENANT_ID, "track_type": "Rx"})
         reps = self.store._select_rows("sales_reps", {"tenant_id": DEFAULT_TENANT_ID, "role_type": "MR_Rx"})
 
-        # Voice debrief triggering Severe ADR + MSL inquiry
+
         debrief_resp = self.client.post(
             "/api/interactions/voice-debrief",
             json={
@@ -243,7 +243,7 @@ class TestPharmaLeadAPI(unittest.TestCase):
         self.assertTrue(debrief_resp.json()["adr_detected"])
         self.assertTrue(debrief_resp.json()["msl_inquiry_detected"])
 
-        # Stockout 2km radar
+
         stockout_resp = self.client.post(
             "/api/stockouts/report",
             json={
@@ -258,7 +258,7 @@ class TestPharmaLeadAPI(unittest.TestCase):
         self.assertEqual(stockout_resp.status_code, 200)
         self.assertGreaterEqual(stockout_resp.json()["boosted_leads_count"], 1)
 
-        # Telemetry, list endpoints, KOL graph, ML metrics, BI ask, batch ingest
+
         self.assertEqual(self.client.get("/api/dashboard/telemetry").status_code, 200)
         self.assertEqual(self.client.get("/api/telemetry/kpis").status_code, 200)
         self.assertEqual(self.client.get("/api/reps").status_code, 200)
@@ -276,11 +276,11 @@ class TestPharmaLeadAPI(unittest.TestCase):
         self.assertEqual(bi_resp.status_code, 200)
         self.assertIn("answer", bi_resp.json())
 
-        # Demo surge endpoint has been retired in favor of real lead ingestion
+
         self.assertEqual(self.client.post("/api/demo/simulate-surge").status_code, 404)
 
     def test_seed_idempotency_and_live_telemetry_updates(self) -> None:
-        # Running seed_database twice on the same store must not duplicate rows
+
         before_leads = len(self.store._select_rows("leads", {"tenant_id": DEFAULT_TENANT_ID}))
         before_opps = len(self.store._select_rows("opportunities", {"tenant_id": DEFAULT_TENANT_ID}))
         before_ledger = len(self.store._select_rows("sample_and_scheme_ledger", {"tenant_id": DEFAULT_TENANT_ID}))
@@ -293,7 +293,7 @@ class TestPharmaLeadAPI(unittest.TestCase):
         self.assertEqual(len(self.store._select_rows("sample_and_scheme_ledger", {"tenant_id": DEFAULT_TENANT_ID})), before_ledger)
         self.assertEqual(len(self.store._select_rows("compliance_logs", {"tenant_id": DEFAULT_TENANT_ID})), before_comp)
 
-        # Verify batch ingestion updates live telemetry immediately
+
         t0 = self.client.get("/api/telemetry/kpis").json()
 
         batch_resp = self.client.post(

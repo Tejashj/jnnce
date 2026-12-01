@@ -55,7 +55,7 @@ def seed_rich_workspace_data(
     now_dt = datetime.now(timezone.utc)
     now_iso = now_dt.isoformat()
 
-    # 1. Seed 7 exact Sales Reps (idempotent by email)
+
     rep_specs = [
         {
             "name": "Vikram Malhotra",
@@ -174,7 +174,7 @@ def seed_rich_workspace_data(
         saved = store.upsert_sales_rep(payload)
         saved_reps[rspec["name"]] = saved
 
-    # 2. Seed 8 Evaluated Medicines (idempotent by sku_code in org_id)
+
     med_specs = [
         {
             "sku_code": "RX-ONCO-50",
@@ -290,7 +290,7 @@ def seed_rich_workspace_data(
             )
             saved_prods[m["sku_code"]] = res["product"]
 
-    # 3. Seed 6 FEFO Batches (idempotent by batch_number in org_id)
+
     today_d = now_dt.date()
     batch_specs = [
         {
@@ -357,7 +357,7 @@ def seed_rich_workspace_data(
             create_medicine_batch(store, org_id, resolved_tenant, b)
             batches_added += 1
 
-    # 4. Seed 12 Healthcare Institution Leads (8 Rx, 4 OTC) with rich Agent 1-6 enrichment_json
+
     lead_specs = [
         ("Dr. Arvind Rao", "Manipal Comprehensive Oncology", "Hospital", "Rx", "Oncology", "Bengaluru, India", 12.9592, 77.6480, "RX-ONCO-50", "Vikram Malhotra", "Hot", 91.0, "Schedule Meeting", "High", "Within 4 hours", "Low", "Present NABH oncology biologics cold-chain data", "Zero temperature excursions across FEFO cold chain.", "https://www.manipalhospitals.com"),
         ("Dr. Kavita Mehta", "Narayana Cardiac Institute", "Hospital", "Rx", "Cardiology", "Bengaluru, India", 12.8950, 77.5960, "RX-CARD-10", "Vikram Malhotra", "Hot", 88.0, "Call", "High", "Today", "Low", "Discuss dual antihypertensive-statin adherence", "Fixed-dose combo cuts pill burden in elderly HTN patients.", "https://www.narayanahealth.org"),
@@ -520,7 +520,7 @@ def seed_rich_workspace_data(
         )
         seeded_leads.append(lead_saved)
 
-    # Restore exact user capacity counts on reps while preserving Rohan/Ananya rebalance readiness
+
     for rspec in rep_specs:
         rep_row = saved_reps.get(rspec["name"])
         if rep_row:
@@ -535,7 +535,7 @@ def seed_rich_workspace_data(
                 },
             )
 
-    # 5. Seed 6 Senior KOL Clinical Peer Cases
+
     case_specs = [
         ("Dr. Arvind Rao", "Senior_KOL", "Manipal Comprehensive Oncology", "Oncology", "RX-ONCO-50", "adult_18_64", "Stage IIIB NSCLC receiving weekly albumin-stabilized paclitaxel with zero infusion hypersensitivity.", ["Hypersensitivity_Risk", "Neutropenia_Watch"]),
         ("Dr. Kavita Mehta", "Senior_KOL", "Narayana Cardiac Institute", "Cardiology", "RX-CARD-10", "geriatric_65_plus", "Elderly patient with isolated systolic hypertension and hyperlipidemia stabilized on evening dosing.", ["Geriatric_65_Plus", "Hypertension"]),
@@ -572,7 +572,7 @@ def seed_rich_workspace_data(
         )
         cases_added += 1
 
-    # 6. Seed 6 Signed Patient Encounters + Starter Pack Quotas (Pediatric, Adult, Geriatric, Pregnancy)
+
     resolved_doc_id = doctor_id
     if not resolved_doc_id:
         docs = store._select_rows("doctors", {"org_id": org_id})
@@ -672,7 +672,7 @@ def seed_rich_workspace_data(
             )
         encounters_added += 1
 
-    # 7. Seed Compliance HITL Logs, ADRs, MSL Inquiries, and Pharmacy Stockout Alerts
+
     existing_comp = store._select_rows("compliance_logs", {"org_id": org_id})
     if not existing_comp:
         for draft, reg, status, rules in [
@@ -770,7 +770,7 @@ def seed_rich_workspace_data(
             }
         )
 
-    # 8. Index all org medicines & clinical cases into HybridRAGEngine
+
     indexed_chunks = get_hybrid_rag_engine().sync_org_corpus(
         store, org_id, tenant_id=resolved_tenant
     )

@@ -104,14 +104,14 @@ def generate_leads_dataset(n_leads: int = 2500, seed: int = SEED) -> pd.DataFram
     city_names = list(CITIES.keys())
     city_weights = [CITIES[c]["weight"] for c in city_names]
 
-    # Pre-create senior Department Heads (KOLs) for each (city, hospital, specialty)
+
     kol_registry: dict[tuple[str, str, str], dict[str, Any]] = {}
     rows: list[dict[str, Any]] = []
 
     for city in city_names:
         city_meta = CITIES[city]
         for hosp in HOSPITALS:
-            # 2-3 key specialties per hospital have a Dept Head KOL
+
             chosen_specs = rng.choice(RX_SPECIALTIES, size=3, replace=False)
             for spec in chosen_specs:
                 kol_id = str(uuid.uuid4())
@@ -255,7 +255,7 @@ def _build_lead_row(
     consent_verified = int(rng.random() < 0.88)
     source = str(rng.choice(LEAD_SOURCES, p=[0.28, 0.25, 0.18, 0.14, 0.15]))
 
-    # Domain-driven log-odds for ground-truth conversion
+
     logit = -2.35
     logit += 1.65 * (specialty_alignment_score - 0.5)
     if hospital_tier == "Tier_1":
@@ -278,7 +278,7 @@ def _build_lead_row(
     if consent_verified == 0:
         logit -= 1.40
 
-    # Add realistic stochastic noise
+
     logit += float(rng.normal(0.0, 0.45))
     prob = 1.0 / (1.0 + np.exp(-logit))
     converted = int(rng.random() < prob)

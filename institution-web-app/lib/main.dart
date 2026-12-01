@@ -13,6 +13,8 @@ import 'features/discovery/ai_discovery_view.dart';
 import 'features/pipeline/pipeline_manager_view.dart';
 import 'features/safety_inventory/add_medicines_studio_view.dart';
 import 'features/safety_inventory/product_inventory_view.dart';
+import 'features/ai_lab/ai_deep_learning_lab_view.dart';
+import 'widgets/judge_walkthrough_dock.dart';
 import 'features/workforce/workforce_failover_view.dart';
 import 'services/firebase_client.dart';
 import 'theme/pharmalead_theme.dart';
@@ -522,6 +524,9 @@ class _InstitutionWebShellState extends ConsumerState<InstitutionWebShell> {
                 ),
               ],
             ],
+          ),
+          floatingActionButton: JudgeWalkthroughDock(
+            onNavigateTab: (idx) => setState(() => _navIndex = idx),
           ),
           body: Row(
             children: [

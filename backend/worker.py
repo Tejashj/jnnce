@@ -12,8 +12,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-# Ensure repo root is importable whether invoked as `python backend/worker.py`
-# or `cd backend && python worker.py`.
+
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
@@ -30,17 +30,17 @@ from backend.services.routing_engine import assign_best_rep
 try:
     import redis
     from rq import Queue, Worker
-except ImportError:  # pragma: no cover - minimal local env without redis/rq
-    redis = None  # type: ignore[assignment]
-    Queue = None  # type: ignore[assignment,misc]
-    Worker = None  # type: ignore[assignment,misc]
+except ImportError:
+    redis = None
+    Queue = None
+    Worker = None
 
 try:
     import pytesseract
     from PIL import Image as PILImage
-except ImportError:  # pragma: no cover - optional in minimal local env without OCR libs
-    pytesseract = None  # type: ignore[assignment]
-    PILImage = None  # type: ignore[assignment]
+except ImportError:
+    pytesseract = None
+    PILImage = None
 
 logger = logging.getLogger(__name__)
 DEFAULT_TENANT_ID = "11111111-1111-4111-8111-111111111111"
