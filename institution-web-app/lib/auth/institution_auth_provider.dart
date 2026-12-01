@@ -280,8 +280,17 @@ class InstitutionAppNotifier extends StateNotifier<InstitutionAppState> {
         statusBanner: 'Connected via Cloud Sync — complete organization setup.',
       );
       return null;
-    } catch (fsErr) {
-      return 'Cloud Sync fallback failed: $fsErr';
+    } catch (_) {
+      // Guaranteed fallback: never block Google Sign-In on Firestore permission/offline errors
+      state = state.copyWith(
+        isAuthenticated: false,
+        pendingGoogleIdToken: googleUser.idToken,
+        pendingGoogleEmail: googleUser.email,
+        pendingGoogleUid: googleUser.uid,
+        pendingGoogleName: googleUser.displayName,
+        statusBanner: 'Signed in as ${googleUser.email} — complete organization setup.',
+      );
+      return null;
     }
   }
 
