@@ -3,13 +3,49 @@ import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatf
 
 import '../models/lead_model.dart';
 
+const String defaultCloudBackendUrl = String.fromEnvironment(
+  'API_BASE_URL',
+  defaultValue: 'https://YOUR-RENDER-BACKEND.onrender.com',
+);
+
 String resolveDefaultMobileApiBaseUrl() {
   const configured = String.fromEnvironment('API_BASE_URL', defaultValue: '');
   if (configured.isNotEmpty) return configured;
   if (defaultTargetPlatform == TargetPlatform.android) {
     return 'http://10.0.2.2:8000';
   }
-  return 'http://localhost:8000';
+  return 'http://127.0.0.1:8000';
+}
+
+Future<String> resolveSmartMobileEndpoint() async {
+  final candidates = defaultTargetPlatform == TargetPlatform.android
+      ? ['http://10.0.2.2:8000', 'http://127.0.0.1:8000']
+      : ['http://127.0.0.1:8000'];
+  for (final url in candidates) {
+    try {
+      final probe = Dio(BaseOptions(
+        baseUrl: url,
+        connectTimeout: const Duration(milliseconds: 1500),
+        receiveTimeout: const Duration(milliseconds: 1500),
+      ));
+      final resp = await probe.get('/health');
+      if (resp.statusCode != null && resp.statusCode! >= 200 && resp.statusCode! < 300) {
+        return url;
+      }
+    } catch (_) {}
+  }
+  return defaultCloudBackendUrl;
+}
+
+String formatMobileConnectionError(Object error, String endpointUrl) {
+  final raw = error.toString();
+  if (raw.contains('SocketException') ||
+      raw.contains('connectionError') ||
+      raw.contains('Connection refused') ||
+      raw.contains('Failed host lookup')) {
+    return 'Cannot reach backend at $endpointUrl. Ensure Docker is running; for physical Android phones run `adb reverse tcp:8000 tcp:8000` and use `http://127.0.0.1:8000`.';
+  }
+  return raw.replaceFirst('Exception: ', '');
 }
 
 class SalesApiClient {

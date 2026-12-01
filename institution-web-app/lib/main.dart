@@ -108,6 +108,32 @@ class _InstitutionWebShellState extends ConsumerState<InstitutionWebShell> {
           ),
         ),
         actions: [
+          StatefulBuilder(
+            builder: (ctx2, setLocal) {
+              return TextButton.icon(
+                onPressed: () async {
+                  final ok = await ref
+                      .read(institutionAppProvider.notifier)
+                      .apiClient
+                      .testConnection(controller.text.trim());
+                  if (!ctx2.mounted) return;
+                  ScaffoldMessenger.of(ctx2).showSnackBar(
+                    SnackBar(
+                      content: Text(ok
+                          ? 'Connected to ${controller.text.trim()}'
+                          : 'Cannot reach ${controller.text.trim()}'),
+                      backgroundColor: ok
+                          ? PharmaLeadColors.compliantGreen
+                          : PharmaLeadColors.hotCritical,
+                      duration: const Duration(seconds: 2),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.network_check, size: 16),
+                label: const Text('Test Connection'),
+              );
+            },
+          ),
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, controller.text.trim()),

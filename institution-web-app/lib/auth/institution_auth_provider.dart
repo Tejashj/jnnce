@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -236,9 +237,51 @@ class InstitutionAppNotifier extends StateNotifier<InstitutionAppState> {
         return null;
       }
       if (detail != null) return detail;
-      return e.message ?? e.toString();
+      // Network/cold-start fallback: read/upsert directly in Cloud Firestore (jnnce-785af)
+      if (e.response == null && _lastGoogleResult != null) {
+        return await _firestoreOrgLoginFallback(_lastGoogleResult!);
+      }
+      return formatConnectionError(e, state.apiBaseUrl);
     } catch (e) {
-      return e.toString();
+      return formatConnectionError(e, state.apiBaseUrl);
+    }
+  }
+
+  Future<String?> _firestoreOrgLoginFallback(GoogleSignInResult googleUser) async {
+    try {
+      final db = FirebaseFirestore.instance;
+      final snap = await db
+          .collection('organizations')
+          .where('admin_email', isEqualTo: googleUser.email.toLowerCase())
+          .limit(1)
+          .get();
+      if (snap.docs.isNotEmpty) {
+        final doc = snap.docs.first;
+        final data = doc.data();
+        final resolvedOrgId = data['org_id']?.toString() ?? doc.id;
+        _api.setOrgId(resolvedOrgId);
+        state = state.copyWith(
+          isAuthenticated: true,
+          clearPendingGoogle: true,
+          activeOrgId: resolvedOrgId,
+          activeOrgName: data['name']?.toString() ?? 'PharmaLead Org',
+          orgCode: data['org_code']?.toString(),
+          adminEmail: googleUser.email,
+          statusBanner: 'Connected via Cloud Sync — backend warming up',
+        );
+        return null;
+      }
+      state = state.copyWith(
+        isAuthenticated: false,
+        pendingGoogleIdToken: googleUser.idToken,
+        pendingGoogleEmail: googleUser.email,
+        pendingGoogleUid: googleUser.uid,
+        pendingGoogleName: googleUser.displayName,
+        statusBanner: 'Connected via Cloud Sync — complete organization setup.',
+      );
+      return null;
+    } catch (fsErr) {
+      return 'Cloud Sync fallback failed: $fsErr';
     }
   }
 

@@ -2,10 +2,51 @@ import 'package:dio/dio.dart';
 
 import '../models/lead_model.dart';
 
+const String defaultCloudBackendUrl = String.fromEnvironment(
+  'API_BASE_URL',
+  defaultValue: 'https://YOUR-RENDER-BACKEND.onrender.com',
+);
+
 String resolveDefaultWebApiBaseUrl() {
-  const configured = String.fromEnvironment('API_BASE_URL', defaultValue: '');
-  if (configured.isNotEmpty) return configured;
-  return 'http://localhost:8000';
+  if (defaultCloudBackendUrl.isNotEmpty &&
+      Uri.base.host != 'localhost' &&
+      Uri.base.host != '127.0.0.1') {
+    return defaultCloudBackendUrl;
+  }
+  return 'http://127.0.0.1:8000';
+}
+
+Future<String> resolveSmartWebEndpoint() async {
+  if (Uri.base.host == 'localhost' || Uri.base.host == '127.0.0.1') {
+    try {
+      final probe = Dio(BaseOptions(
+        baseUrl: 'http://127.0.0.1:8000',
+        connectTimeout: const Duration(seconds: 2),
+        receiveTimeout: const Duration(seconds: 2),
+      ));
+      final resp = await probe.get('/health');
+      if (resp.statusCode != null && resp.statusCode! >= 200 && resp.statusCode! < 300) {
+        return 'http://127.0.0.1:8000';
+      }
+    } catch (_) {}
+  }
+  return defaultCloudBackendUrl;
+}
+
+String formatConnectionError(Object error, String endpointUrl) {
+  final raw = error.toString();
+  final isConnErr = raw.contains('XMLHttpRequest') ||
+      raw.contains('SocketException') ||
+      raw.contains('connectionError') ||
+      raw.contains('Failed host lookup') ||
+      raw.contains('Connection refused');
+  if (isConnErr) {
+    if (Uri.base.scheme == 'https' && endpointUrl.startsWith('http://')) {
+      return 'Browser blocked HTTP backend from HTTPS site. Click the top-right settings icon and enter an HTTPS backend URL (e.g. cloudflared/ngrok or deployed Cloud Run/Render URL), or run locally via `flutter run -d chrome`.';
+    }
+    return 'Cannot reach backend at $endpointUrl. Start Docker (`docker compose up -d`) or update the backend URL in the top-right settings icon.';
+  }
+  return raw.replaceFirst('Exception: ', '');
 }
 
 class InstitutionApiClient {
@@ -388,5 +429,22 @@ class InstitutionApiClient {
   Future<Map<String, dynamic>> post(String path, Map<String, dynamic> data) async {
     final resp = await _dio.post(path, data: data);
     return Map<String, dynamic>.from(resp.data as Map);
+  }
+
+  Future<bool> testConnection([String? customUrl]) async {
+    final target = (customUrl != null && customUrl.trim().isNotEmpty)
+        ? customUrl.trim().replaceAll(RegExp(r'/$'), '')
+        : _dio.options.baseUrl;
+    try {
+      final probe = Dio(BaseOptions(
+        baseUrl: target,
+        connectTimeout: const Duration(seconds: 4),
+        receiveTimeout: const Duration(seconds: 4),
+      ));
+      final resp = await probe.get('/health');
+      return resp.statusCode != null && resp.statusCode! >= 200 && resp.statusCode! < 300;
+    } catch (_) {
+      return false;
+    }
   }
 }

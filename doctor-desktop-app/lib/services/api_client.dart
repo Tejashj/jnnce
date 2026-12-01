@@ -2,10 +2,41 @@ import 'package:dio/dio.dart';
 
 import '../models/doctor_models.dart';
 
+const String defaultCloudBackendUrl = String.fromEnvironment(
+  'API_BASE_URL',
+  defaultValue: 'https://YOUR-RENDER-BACKEND.onrender.com',
+);
+
 String resolveDefaultDesktopApiBaseUrl() {
   const configured = String.fromEnvironment('API_BASE_URL', defaultValue: '');
   if (configured.isNotEmpty) return configured;
-  return 'http://localhost:8000';
+  return 'http://127.0.0.1:8000';
+}
+
+Future<String> resolveSmartDesktopEndpoint() async {
+  try {
+    final probe = Dio(BaseOptions(
+      baseUrl: 'http://127.0.0.1:8000',
+      connectTimeout: const Duration(seconds: 2),
+      receiveTimeout: const Duration(seconds: 2),
+    ));
+    final resp = await probe.get('/health');
+    if (resp.statusCode != null && resp.statusCode! >= 200 && resp.statusCode! < 300) {
+      return 'http://127.0.0.1:8000';
+    }
+  } catch (_) {}
+  return defaultCloudBackendUrl;
+}
+
+String formatDesktopConnectionError(Object error, String endpointUrl) {
+  final raw = error.toString();
+  if (raw.contains('SocketException') ||
+      raw.contains('connectionError') ||
+      raw.contains('Connection refused') ||
+      raw.contains('Failed host lookup')) {
+    return 'Cannot reach backend at $endpointUrl. Start Docker (`docker compose up -d`) or update the backend URL in settings.';
+  }
+  return raw.replaceFirst('Exception: ', '');
 }
 
 class DoctorApiClient {
