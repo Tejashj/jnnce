@@ -11,6 +11,7 @@ import 'features/compliance_ml/model_governance_view.dart';
 import 'features/discovery/ai_discovery_view.dart';
 import 'features/pipeline/pipeline_manager_view.dart';
 import 'features/safety_inventory/product_inventory_view.dart';
+import 'features/safety_inventory/add_medicines_studio_view.dart';
 import 'features/workforce/workforce_failover_view.dart';
 import 'services/firebase_client.dart';
 import 'theme/pharmalead_theme.dart';
@@ -186,6 +187,7 @@ class _InstitutionWebShellState extends ConsumerState<InstitutionWebShell> {
       PipelineManagerView(),
       AiDiscoveryView(),
       ProductInventoryView(),
+      AddMedicinesStudioView(),
       KolStockoutView(),
       WorkforceFailoverView(),
       ComplianceRedTeamView(),
@@ -322,6 +324,11 @@ class _InstitutionWebShellState extends ConsumerState<InstitutionWebShell> {
                     icon: Icon(Icons.medication_outlined),
                     selectedIcon: Icon(Icons.medication, color: PharmaLeadColors.clinicalTealBright),
                     label: Text('Medicines & Stock'),
+                  ),
+                  NavigationRailDestination(
+                    icon: Icon(Icons.playlist_add_check_outlined),
+                    selectedIcon: Icon(Icons.playlist_add_check, color: PharmaLeadColors.clinicalTealBright),
+                    label: Text('Add Medicines'),
                   ),
                   NavigationRailDestination(
                     icon: Icon(Icons.hub_outlined),

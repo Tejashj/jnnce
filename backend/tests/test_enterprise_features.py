@@ -1895,5 +1895,129 @@ class TestEnterpriseFeatures(unittest.TestCase):
         self.assertGreaterEqual(len(scrape_calls), 1, "Should have called /leads/scrape-url as fallback")
 
 
+    def test_five_layer_medicine_scrutiny_and_batch_register(self) -> None:
+        """Verify 5-layer scrutiny preview, Schedule-H-on-OTC block, banned FDC warning,
+        expired batch block, portfolio DDI cross-check, and batch-register persistence."""
+        org_id = self.client.post(
+            "/api/auth/org-signup",
+            json={
+                "name": "ScrutinyTest Pharma",
+                "license_no": "DL-KA-2026-7777",
+                "firebase_id_token": "dev:uid-scrutiny:ops@scrutiny.in",
+            },
+        ).json()["org_id"]
+        headers = {"X-Org-ID": org_id}
+
+        # 1. Register a Warfarin SKU first so portfolio DDI can detect it
+        res_seed = self.client.post(
+            "/api/products/batch-register",
+            headers=headers,
+            json={
+                "items": [
+                    {
+                        "sku": "RX-WARF-5",
+                        "name": "WarfGuard 5mg",
+                        "composition": "Warfarin 5mg",
+                        "track": "Rx",
+                        "schedule": "Schedule H",
+                        "indication": "Anticoagulant prophylaxis",
+                        "batch_number": "BATCH-W01",
+                        "units": 200,
+                        "expiry_date": "2028-06-30",
+                    }
+                ]
+            },
+        )
+        self.assertEqual(res_seed.status_code, 200)
+        self.assertEqual(res_seed.json()["registered_count"], 1)
+
+        # 2. Preview 5-layer scrutiny on a multi-medicine batch
+        scrutiny_res = self.client.post(
+            "/api/products/scrutinize",
+            headers=headers,
+            json={
+                "items": [
+                    # Item A: Banned FDC (Nimesulide + Paracetamol) -> Approved_With_Warnings
+                    {
+                        "sku": "RX-NIM-100",
+                        "name": "NimePara",
+                        "composition": "Nimesulide 100mg + Paracetamol 325mg",
+                        "track": "Rx",
+                        "schedule": "Schedule H",
+                        "indication": "Acute pain",
+                    },
+                    # Item B: Schedule H registered as OTC -> Blocked
+                    {
+                        "sku": "OTC-BAD-1",
+                        "name": "AmoxOTC",
+                        "composition": "Amoxicillin 500mg",
+                        "track": "OTC",
+                        "schedule": "Schedule H",
+                        "indication": "Bacterial infection",
+                    },
+                    # Item C: Expired batch -> Blocked
+                    {
+                        "sku": "RX-EXP-1",
+                        "name": "AspirinCardio",
+                        "composition": "Aspirin 75mg",
+                        "track": "Rx",
+                        "schedule": "Schedule H",
+                        "indication": "Antiplatelet",
+                        "batch_number": "BATCH-OLD",
+                        "units": 100,
+                        "expiry_date": "2020-01-01",
+                    },
+                ]
+            },
+        )
+        self.assertEqual(scrutiny_res.status_code, 200)
+        s_body = scrutiny_res.json()
+        self.assertEqual(s_body["total"], 3)
+        self.assertEqual(s_body["warnings_count"], 1)
+        self.assertEqual(s_body["blocked_count"], 2)
+        self.assertIn("5-layer scrutiny complete", s_body["voice_summary"])
+        self.assertEqual(s_body["reports"][0]["verdict"], "Approved_With_Warnings")
+        self.assertEqual(s_body["reports"][1]["verdict"], "Blocked")
+        self.assertEqual(s_body["reports"][2]["verdict"], "Blocked")
+
+        # 3. Batch-register the same 3 items: only Item A should persist
+        reg_res = self.client.post(
+            "/api/products/batch-register",
+            headers=headers,
+            json={
+                "items": [
+                    {
+                        "sku": "RX-NIM-100",
+                        "name": "NimePara",
+                        "composition": "Nimesulide 100mg + Paracetamol 325mg",
+                        "track": "Rx",
+                        "schedule": "Schedule H",
+                        "indication": "Acute pain",
+                        "batch_number": "BATCH-N01",
+                        "units": 120,
+                        "expiry_date": "2028-01-01",
+                    },
+                    {
+                        "sku": "OTC-BAD-1",
+                        "name": "AmoxOTC",
+                        "composition": "Amoxicillin 500mg",
+                        "track": "OTC",
+                        "schedule": "Schedule H",
+                        "indication": "Bacterial infection",
+                    },
+                ]
+            },
+        )
+        self.assertEqual(reg_res.status_code, 200)
+        r_body = reg_res.json()
+        self.assertEqual(r_body["registered_count"], 1)
+        self.assertEqual(r_body["blocked_count"], 1)
+
+        # Verify registered product is persisted in org catalog
+        prods_res = self.client.get("/api/products", headers=headers)
+        self.assertEqual(prods_res.status_code, 200)
+        self.assertGreaterEqual(prods_res.json()["count"], 2)
+
+
 if __name__ == "__main__":
     unittest.main()

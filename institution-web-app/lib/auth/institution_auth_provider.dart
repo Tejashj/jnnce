@@ -175,6 +175,7 @@ class InstitutionAppNotifier extends StateNotifier<InstitutionAppState> {
       : super(InstitutionAppState(apiBaseUrl: _api.baseUrl));
 
   bool get supportsDirectoryWatch => false;
+  InstitutionApiClient get apiClient => _api;
 
   Future<void> initialize() async {
     if (state.isAuthenticated) {

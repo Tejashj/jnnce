@@ -384,4 +384,9 @@ class InstitutionApiClient {
     final resp = await _dio.post('/api/workforce/rebalance', data: {});
     return Map<String, dynamic>.from(resp.data as Map);
   }
+
+  Future<Map<String, dynamic>> post(String path, Map<String, dynamic> data) async {
+    final resp = await _dio.post(path, data: data);
+    return Map<String, dynamic>.from(resp.data as Map);
+  }
 }
