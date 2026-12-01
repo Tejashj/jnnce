@@ -6,6 +6,7 @@ import '../models/lead_model.dart';
 import '../services/api_client.dart';
 import '../services/csv_dropzone_parser.dart';
 import '../services/firebase_client.dart';
+import '../services/session_persistence_service.dart';
 
 class DropzoneFileLog {
   final String fileName;
@@ -39,6 +40,8 @@ class InstitutionAppState {
   final List<MalformedCsvRow> malformedCsvRows;
   final String dropzoneDirPath;
   final bool isOnline;
+  final bool isHydrating;
+  final int selectedNavIndex;
   final String apiBaseUrl;
   final String? statusBanner;
   final bool isAuthenticated;
@@ -70,6 +73,8 @@ class InstitutionAppState {
     this.malformedCsvRows = const [],
     this.dropzoneDirPath = '',
     this.isOnline = true,
+    this.isHydrating = false,
+    this.selectedNavIndex = 0,
     this.apiBaseUrl = '',
     this.statusBanner,
     this.isAuthenticated = false,
@@ -107,6 +112,8 @@ class InstitutionAppState {
     List<MalformedCsvRow>? malformedCsvRows,
     String? dropzoneDirPath,
     bool? isOnline,
+    bool? isHydrating,
+    int? selectedNavIndex,
     String? apiBaseUrl,
     String? statusBanner,
     bool? isAuthenticated,
@@ -139,6 +146,8 @@ class InstitutionAppState {
       malformedCsvRows: malformedCsvRows ?? this.malformedCsvRows,
       dropzoneDirPath: dropzoneDirPath ?? this.dropzoneDirPath,
       isOnline: isOnline ?? this.isOnline,
+      isHydrating: isHydrating ?? this.isHydrating,
+      selectedNavIndex: selectedNavIndex ?? this.selectedNavIndex,
       apiBaseUrl: apiBaseUrl ?? this.apiBaseUrl,
       statusBanner: statusBanner,
       isAuthenticated: isAuthenticated ?? this.isAuthenticated,
@@ -170,6 +179,7 @@ final institutionAppProvider =
 
 class InstitutionAppNotifier extends StateNotifier<InstitutionAppState> {
   final InstitutionApiClient _api;
+  final SessionPersistenceService _session = SessionPersistenceService();
   GoogleSignInResult? _lastGoogleResult;
 
   InstitutionAppNotifier(this._api)
@@ -179,9 +189,57 @@ class InstitutionAppNotifier extends StateNotifier<InstitutionAppState> {
   InstitutionApiClient get apiClient => _api;
 
   Future<void> initialize() async {
+    state = state.copyWith(isHydrating: true);
+    try {
+      final saved = await _session.loadSession();
+      final savedOrgId = saved?['org_id']?.toString() ?? '';
+      if (savedOrgId.isNotEmpty) {
+        _api.setOrgId(savedOrgId);
+        state = state.copyWith(
+          isAuthenticated: true,
+          isHydrating: false,
+          activeOrgId: savedOrgId,
+          activeOrgName: saved?['org_name']?.toString() ?? 'PharmaLead Org',
+          orgCode: saved?['org_code']?.toString(),
+          adminEmail: saved?['email']?.toString(),
+          selectedNavIndex: (saved?['selected_nav_index'] as num?)?.toInt() ?? 0,
+          managerTrackFilter: saved?['selected_track']?.toString() ?? 'All',
+          statusBanner: 'Session restored for ${saved?['org_name'] ?? savedOrgId}.',
+        );
+      } else {
+        state = state.copyWith(isHydrating: false);
+      }
+    } catch (_) {
+      state = state.copyWith(isHydrating: false);
+    }
     if (state.isAuthenticated) {
       await refreshData();
     }
+  }
+
+  Future<void> setNavIndex(int idx) async {
+    state = state.copyWith(selectedNavIndex: idx);
+    await _session.updateFields({'selected_nav_index': idx});
+  }
+
+  Future<void> _persistSession({
+    required String orgId,
+    required String orgName,
+    String? orgCode,
+    String? adminEmail,
+  }) async {
+    await _session.saveSession({
+      'org_id': orgId,
+      'org_name': orgName,
+      if (orgCode != null) 'org_code': orgCode,
+      if (adminEmail != null) 'email': adminEmail,
+      'selected_nav_index': state.selectedNavIndex,
+      'selected_track': state.managerTrackFilter,
+    });
+  }
+
+  Future<void> _clearSession() async {
+    await _session.clearSession();
   }
 
   Future<void> setManagerTrackFilter(String track) async {
@@ -214,6 +272,12 @@ class InstitutionAppNotifier extends StateNotifier<InstitutionAppState> {
         orgCode: resp['org_code']?.toString(),
         adminEmail: resp['admin_email']?.toString() ?? googleUser.email,
         statusBanner: 'Signed into ${resp['org_name']} (${resp['org_id']}).',
+      );
+      await _persistSession(
+        orgId: resolvedOrgId,
+        orgName: resp['org_name']?.toString() ?? '',
+        orgCode: resp['org_code']?.toString(),
+        adminEmail: resp['admin_email']?.toString() ?? googleUser.email,
       );
       await refreshData();
       return null;
@@ -268,6 +332,12 @@ class InstitutionAppNotifier extends StateNotifier<InstitutionAppState> {
           orgCode: data['org_code']?.toString(),
           adminEmail: googleUser.email,
           statusBanner: 'Connected via Cloud Sync — backend warming up',
+        );
+        await _persistSession(
+          orgId: resolvedOrgId,
+          orgName: data['name']?.toString() ?? 'PharmaLead Org',
+          orgCode: data['org_code']?.toString(),
+          adminEmail: googleUser.email,
         );
         return null;
       }
@@ -404,6 +474,12 @@ class InstitutionAppNotifier extends StateNotifier<InstitutionAppState> {
       orgCode: orgCode,
       adminEmail: email,
       statusBanner: 'Organization "$name" provisioned via Cloud Sync ($orgCode).',
+    );
+    await _persistSession(
+      orgId: orgId,
+      orgName: name,
+      orgCode: orgCode,
+      adminEmail: email,
     );
     _lastGoogleResult = null;
     await refreshData();

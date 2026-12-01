@@ -2072,5 +2072,107 @@ class TestEnterpriseFeatures(unittest.TestCase):
         self.assertNotIn("free vacation", g_body["compliant_output"].lower())
 
 
+    def test_duplicate_consolidation_email_draft_and_assignment_kpis(self) -> None:
+        """Verify duplicate lead consolidation on /api/leads/ingest, GenAI email_draft mode,
+        and leads_pending_assignment / avg_assignment_time_seconds KPIs."""
+        org_id = self.client.post(
+            "/api/auth/org-signup",
+            json={
+                "name": "AlignTest Pharma",
+                "license_no": "DL-KA-2026-4444",
+                "firebase_id_token": "dev:uid-align:ops@align.in",
+            },
+        ).json()["org_id"]
+        headers = {"X-Org-ID": org_id}
+
+        lead_payload = {
+            "full_name": "Dr. Kavya Rao",
+            "organization_name": "City Heart Center",
+            "organization_type": "Hospital",
+            "track_type": "Rx",
+            "specialty": "Cardiology",
+            "city_zone": "Bengaluru",
+            "email": "kavya@cityheart.in",
+            "consent_verified": True,
+        }
+        r1 = self.client.post("/api/leads/ingest", headers=headers, json=lead_payload)
+        self.assertEqual(r1.status_code, 200)
+
+        r2 = self.client.post("/api/leads/ingest", headers=headers, json=lead_payload)
+        self.assertEqual(r2.status_code, 200)
+        self.assertEqual(r2.json().get("deduplication_action"), "consolidated_duplicate")
+
+        kpis = self.client.get("/api/telemetry/kpis", headers=headers).json()
+        self.assertIn("leads_pending_assignment", kpis)
+        self.assertIn("avg_assignment_time_seconds", kpis)
+
+        email_res = self.client.post(
+            "/api/genai/generate",
+            headers=headers,
+            json={"mode": "email_draft", "context": {"product_name": "CardioShield 10mg", "doctor_name": "Dr. Kavya Rao"}},
+        )
+        self.assertEqual(email_res.status_code, 200)
+        self.assertIn("Subject:", email_res.json()["compliant_output"])
+
+
+    def test_autonomous_mission_ucpmpd_dossier_and_notifications(self) -> None:
+        """Verify /api/agents/run-mission, /api/agents/stream, UCMPMD device scrutiny,
+        /api/compliance/audit-dossier, and /api/notifications."""
+        org_id = self.client.post(
+            "/api/auth/org-signup",
+            json={
+                "name": "MissionTest Pharma",
+                "license_no": "DL-KA-2026-5555",
+                "firebase_id_token": "dev:uid-mission:ops@mission.in",
+            },
+        ).json()["org_id"]
+        headers = {"X-Org-ID": org_id}
+
+        # 1. Run autonomous mission
+        m_res = self.client.post(
+            "/api/agents/run-mission",
+            headers=headers,
+            json={"mission_type": "stockout_to_pitch_rescue"},
+        )
+        self.assertEqual(m_res.status_code, 200)
+        m_body = m_res.json()
+        self.assertEqual(m_body["status"], "completed")
+        self.assertGreaterEqual(len(m_body["trace_steps"]), 3)
+
+        # 2. Stream SSE
+        s_res = self.client.get("/api/agents/stream?mission_type=kol_ripple_expansion", headers=headers)
+        self.assertEqual(s_res.status_code, 200)
+        self.assertIn("data:", s_res.text)
+
+        # 3. UCMPMD Medical Device scrutiny
+        dev_res = self.client.post(
+            "/api/products/scrutinize",
+            headers=headers,
+            json={
+                "items": [
+                    {
+                        "sku": "DEV-STENT-01",
+                        "name": "CoroStent Drug-Eluting",
+                        "composition": "Sirolimus-eluting cobalt chromium",
+                        "category": "Medical_Device",
+                        "device_class": "Class C",
+                        "indication": "Coronary artery stenosis",
+                    }
+                ]
+            },
+        )
+        self.assertEqual(dev_res.status_code, 200)
+        self.assertIn("UCMPMD", " ".join(dev_res.json()["reports"][0]["warnings"]))
+
+        # 4. Audit dossier & notifications
+        dossier = self.client.get("/api/compliance/audit-dossier", headers=headers)
+        self.assertEqual(dossier.status_code, 200)
+        self.assertIn("audit_hash", dossier.json())
+
+        ntf = self.client.get("/api/notifications", headers=headers)
+        self.assertEqual(ntf.status_code, 200)
+        self.assertGreaterEqual(ntf.json()["unread_count"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()

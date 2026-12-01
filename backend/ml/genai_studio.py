@@ -105,6 +105,16 @@ def generate_guardrailed_content(
             "• Interactions: Inform your doctor if taking anticoagulants (e.g., Warfarin) or NSAIDs.\n"
             "• Red-Flag Symptoms: Seek immediate care for unexplained bruising, severe dizziness, or rash."
         )
+    elif mode == "email_draft":
+        draft = (
+            f"Subject: Clinical Formulary & FEFO Supply Update — {product} ({specialty})\n\n"
+            f"Dear {doctor},\n\n"
+            f"Greetings from our {city} Medical Affairs & Institutional Supply team. "
+            f"We are writing to share CDSCO-approved prescribing information for {product} in {specialty}, "
+            f"along with our FEFO-verified cold-chain/ambient supply schedule for your institution.\n\n"
+            "Please let us know a convenient time for a 10-minute clinical briefing.\n\n"
+            "Warm regards,\nPharmaLead Medical & Field Operations"
+        )
     else:  # executive_territory_brief
         draft = (
             f"Executive Territory Brief ({city} · {specialty}):\n"

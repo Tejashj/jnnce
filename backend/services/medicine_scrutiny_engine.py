@@ -109,6 +109,8 @@ def _scrutinize_single_medicine(
     name = str(item.get("name") or "").strip()
     composition = str(item.get("composition") or "").strip()
     track = "OTC" if str(item.get("track") or item.get("track_type") or "Rx").strip().upper() == "OTC" else "Rx"
+    category = str(item.get("category") or "Pharmaceutical").strip()
+    is_device = category.lower() in ("medical_device", "medical device", "device")
     schedule = _normalize_schedule(item.get("schedule"), track)
     indication = str(item.get("indication") or "").strip()
     storage_condition = str(item.get("storage_condition") or "Ambient (15-25°C)").strip()
@@ -163,7 +165,13 @@ def _scrutinize_single_medicine(
         blocks.append(msg)
         score -= 50
 
-    if schedule == "Schedule X" or track == "OTC":
+    if is_device:
+        ucpmp_sample_cap = 0
+        device_class = str(item.get("device_class") or "Class B").strip()
+        msg = f"UCMPMD ({device_class}): Demo/evaluation units only; HCP travel/hospitality inducements strictly prohibited."
+        reg_warnings.append(msg)
+        warnings.append(msg)
+    elif schedule == "Schedule X" or track == "OTC":
         ucpmp_sample_cap = 0
     else:
         ucpmp_sample_cap = 12
